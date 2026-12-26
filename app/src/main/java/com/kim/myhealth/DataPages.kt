@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -121,8 +120,6 @@ fun TodayPage(
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
-            // 左右留出窗口内边距，让相邻页露出 12dp 边缘预览，提示可横滑
-            contentPadding = PaddingValues(horizontal = 24.dp),
             pageSpacing = 12.dp,
             beyondViewportPageCount = 1,
         ) { page ->
