@@ -20,7 +20,7 @@ Project: **AI Health for OPPO** (unofficial open-source project)
 
 1. **AI 模型端点**（你自行配置的 DeepSeek 或 OpenAI 兼容服务）：发送你的提问、最近对话上下文、系统提示词，以及本次模型选择调用的本地只读工具返回的数据；不会自动上传完整健康数据库。请同时遵守你所用模型服务的隐私条款。
 2. **米家云（可选）**：仅在你扫码授权后，使用你的登录凭据读取本人账号下的体脂秤测量记录；不上传、不修改云端数据。
-3. **OPPO 健康云端（可选，默认关闭，需自行构建配置）**：仅读取本人账号下的健康数据；接口非 OPPO 官方公开 API，使用风险与条款合规由使用者自行评估。
+3. **OPPO 健康云端（可选，默认关闭，需自行构建配置）**：仅读取本人账号下的健康数据；当你在 AI 对话中查询某次运动的逐点详情时，会按需从 OPPO 提供的对象存储地址下载该次运动的加密详情文件，解密后缓存在应用私有目录（`files/sport/details/`），后续查询直接读本地缓存。接口非 OPPO 官方公开 API，使用风险与条款合规由使用者自行评估。
 
 除此之外，应用不向任何服务器发送数据；没有分析 SDK、广告 SDK 或推送服务。
 
@@ -32,7 +32,7 @@ Project: **AI Health for OPPO** (unofficial open-source project)
 
 ### 4. 数据删除
 
-- 在应用内清除对话、清除云端凭证或清除应用数据；
+- 在应用内清除对话、清除云端凭证（会同时删除已下载的运动逐点详情缓存）或清除应用数据；
 - 卸载应用会删除应用私有目录与加密存储；
 - 已导出到系统相册或共享给其他应用的文件需要你自行删除。
 
@@ -58,7 +58,7 @@ Network requests happen only when **you initiate them**:
 
 1. **AI model endpoint** (your own DeepSeek or OpenAI-compatible service): sends your question, recent chat context, system prompt and the results of the local read-only tools the model chose to call. Your full health database is not uploaded automatically. The privacy policy of your chosen model provider also applies.
 2. **Mi Home cloud (optional)**: after you authorize via QR login, credentials are used only to read your own scale measurements; nothing is uploaded or modified.
-3. **OPPO Health cloud (optional, off by default, requires a self-configured build)**: reads only your own account data. It is an unofficial interface, not a public OPPO API; you are responsible for evaluating terms and risks.
+3. **OPPO Health cloud (optional, off by default, requires a self-configured build)**: reads only your own account data. When you ask the AI about a specific workout's per-sample details, the app downloads that workout's encrypted detail file on demand from the OPPO object-storage URL, decrypts it and caches it in app-private storage (`files/sport/details/`); later queries read the local cache. It is an unofficial interface, not a public OPPO API; you are responsible for evaluating terms and risks.
 
 No other servers receive data. There are no analytics, ads or push SDKs.
 
@@ -70,7 +70,7 @@ No other servers receive data. There are no analytics, ads or push SDKs.
 
 ### 4. Deletion
 
-- Clear chats, cloud credentials or app data inside the app;
+- Clear chats, cloud credentials (this also deletes cached per-sample workout detail files) or app data inside the app;
 - Uninstalling removes app-private files and encrypted preferences;
 - Files exported to the gallery or shared with other apps must be deleted by you.
 

@@ -19,7 +19,7 @@ OPPO 健康（以及多数手环/手表 App）有数据，但分析通常停留�
 
 本项目是一个 Android 个人健康数据工作台 + AI 分析助手：
 
-- **把个人数据汇总到本机**：通过 **Health Connect** 读取 OPPO 健康等写入的步数、睡眠、心率、HRV、血氧、运动记录等；可选同步 **米家体重秤 / 体脂秤**（授权后从账号下的秤设备中选择：体脂秤含 21 项体成分，体重秤仅体重）；可选通过非官方只读接口同步 OPPO 健康云端的细分指标（腕温、睡眠 HRV、呼吸暂停评估等）。
+- **把个人数据汇总到本机**：通过 **Health Connect** 读取 OPPO 健康等写入的步数、睡眠、心率、HRV、血氧、运动记录等；可选同步 **米家体重秤 / 体脂秤**（授权后从账号下的秤设备中选择：体脂秤含 21 项体成分，体重秤仅体重）；可选通过非官方只读接口同步 OPPO 健康云端的细分指标（腕温、睡眠 HRV、呼吸暂停评估等）；配置后还可按需下载单次运动的逐点详情（1Hz 心率/配速/步频/跑姿/海拔/GPS）并缓存本地。
 - **把数据变成可追问的分析**：内置一个**本地工具驱动的 AI Agent**。模型不是一次性塞一段固定摘要，而是根据你的问题，**自行调用 14 个本地只读工具**（睡眠、恢复、区间对比、运动列表、体成分、生命征象、证据库、分析框架等）取数，再结合你的个人档案给出可执行建议。
 - **本地优先、自带模型**：数据默认只存在手机本地；你使用**自己的 API Key**（DeepSeek 或任意 OpenAI 兼容且支持 tools 的模型端点）。只有你主动提问时，问题与本次选中的工具结果才会发给你配置的模型端点。无账号、无遥测、无广告、无内置个人数据。
 - **证据与护栏**：内置 30 篇精简循证文献（按主题与关键结论整理，A/B/C 分级）+ 3 个可选分析框架（恢复、训练负荷、单次运动复盘）。AI 的证据卡必须来自本地证据库，库外引用会被确定性代码删除；同时有急症/诊断类输入的输入过滤、输出护栏、工具循环上限与回退模式。
@@ -33,7 +33,7 @@ OPPO 健康（以及多数手环/手表 App）有数据，但分析通常停留�
 |---|---|
 | 今日 | 今日活动/步数/睡眠/恢复概览、数据缺口提示（空白不按 0 处理）、最近运动、横跨零点自动刷新 |
 | 数据 | 概览 · 趋势 · 睡眠 · 体成分 · 基线 · 运动记录（左右滑动切换）；概览内嵌日报/周报；「7 天计划」二级页 |
-| AI 顾问 | 多轮 Function Calling、14 个本地只读工具（含 1 个运动逐点详情占位）、流式输出、证据卡 / 行动建议 / 澄清卡片、对话本地保存、`ai_trace.jsonl` 调试轨迹、旧「事实包」单轮模式自动回退 |
+| AI 顾问 | 多轮 Function Calling、14 个本地只读工具（含按需下载的运动逐点详情 `get_workout_detail`）、流式输出、证据卡 / 行动建议 / 澄清卡片、对话本地保存、`ai_trace.jsonl` 调试轨迹、旧「事实包」单轮模式自动回退 |
 | 数据源 | Health Connect（全部只读）、米家体脂秤云授权（可选，扫码登录）、OPPO 健康云端只读（可选，默认关闭，见下方说明） |
 | 设置 | 个人档案、数据源与授权、AI 模型（Base URL / 模型名 / API Key / 温度）、导出与清理、隐私与免责声明 |
 
@@ -51,7 +51,7 @@ OPPO 健康（以及多数手环/手表 App）有数据，但分析通常停留�
 
 - 每个版本的安装包可从 **[Releases](https://github.com/jinzhongxu/ai-health-for-oppo/releases)** 或 GitHub Actions 的构建产物下载（**debug 签名**，安装时需允许「未知来源」）。当前没有上架应用商店。
 - 仓库不内置任何个人健康数据、API Key 或第三方密钥。首次启动需要你：授权 Health Connect →（可选）扫码登录米家 → 在「设置 → AI 模型」填入自己的 API Key。
-- 公开版 APK **不包含 OPPO 云端直连**（未配置 `OPPO_*` 常量）；它通过 Health Connect 读取 OPPO 健康已同步的数据。想要更细的 OPPO 私有指标需要你自行按上文配置并构建。
+- 公开版 APK **不包含 OPPO 云端直连**（未配置 `OPPO_*` 常量）；它通过 Health Connect 读取 OPPO 健康已同步的数据。想要更细的 OPPO 私有指标或运动逐点详情，需要你自行按上文配置并构建（AI 工具的 `get_workout_detail` 会按需下载详情文件并缓存本地；未配置时返回 `NOT_AVAILABLE`）。
 - 没填 API Key、没授权数据时也可以打开应用和查看设置，只是数据页与 AI 尚不可用。
 
 ### 每个提交都能带安装包吗？
@@ -97,7 +97,7 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 
 ### 路线图 / 已知限制
 
-- 运动逐点详情（每秒心率、分段配速、触地时间、垂直振幅、GPS 轨迹等）暂未接入，AI 工具会明确返回 `NOT_AVAILABLE`，不会编造。
+- 运动逐点详情（每秒心率、每公里分段、触地时间、垂直振幅、GPS 轨迹等）为**按需下载**：需自行配置 OPPO 云端直连并导入凭证；首次查询某次运动时下载、解密并缓存本地，之后直接读缓存。未配置/未授权/下载失败时返回 `NOT_AVAILABLE`，AI 不会编造。分段由逐秒累计距离切分（每公里，含尾段）。
 - OPPO 云端与米家云均依赖第三方非官方接口，稳定性无法保证。
 - 睡眠分期、HRV、腕温、恢复分等均为消费级趋势信号或本地透明估算，不是临床测量。
 - Release 正式签名、多语言 UI 尚未提供（README 为中英双语，App UI 目前为简体中文）。
@@ -114,7 +114,7 @@ Consumer wearables produce a lot of health data, but the built-in insights are u
 
 **AI Health for OPPO** is an Android personal health workspace with a tool-using AI analyst:
 
-- **Bring your data together, on-device**: reads steps, sleep, heart rate, HRV, SpO₂, workouts and more from **Health Connect** (where OPPO Health and other apps write); optionally syncs from **Mi Home weight / body-composition scales** after QR authorization (you pick which scale on your account to use; body-composition scales provide 21 metrics, weight-only scales provide weight); optionally reads finer OPPO Health cloud metrics (wrist temperature, sleep HRV, apnea assessment, etc.) through an unofficial read-only interface.
+- **Bring your data together, on-device**: reads steps, sleep, heart rate, HRV, SpO₂, workouts and more from **Health Connect** (where OPPO Health and other apps write); optionally syncs from **Mi Home weight / body-composition scales** after QR authorization (you pick which scale on your account to use; body-composition scales provide 21 metrics, weight-only scales provide weight); optionally reads finer OPPO Health cloud metrics (wrist temperature, sleep HRV, apnea assessment, etc.) through an unofficial read-only interface; when configured, it can also download per-sample workout details on demand (1 Hz heart rate, pace, cadence, running form, elevation, GPS) and cache them locally.
 - **Ask real questions**: a hand-written **local-tool-calling agent**. Instead of stuffing a fixed summary into one prompt, the model chooses from **14 local read-only tools** (sleep, recovery, period comparison, workouts, body composition, vitals, evidence library, playbooks, …) based on your question, then answers with actionable suggestions grounded in your own data.
 - **Local-first, bring your own model**: data stays on your phone. You supply your own API key for DeepSeek or any OpenAI-compatible endpoint that supports `tools`. Your question and the selected tool results are sent to your configured endpoint only when you ask. No accounts, no analytics, no bundled personal data.
 - **Evidence & guardrails**: a compact library of 30 graded evidence entries (A/B/C) and 3 optional playbooks (recovery, training load, single-workout review). Evidence cards must come from the in-app library; out-of-library citations are dropped deterministically. Input/output safety filters, tool-loop caps, timeouts and a legacy fallback mode are included.
@@ -128,7 +128,7 @@ Consumer wearables produce a lot of health data, but the built-in insights are u
 |---|---|
 | Today | Today's activity/steps/sleep/recovery overview, data-gap notes (blank ≠ 0), recent workouts, midnight rollover refresh |
 | Data | Overview · Trends · Sleep · Body composition · Baseline · Workouts (swipe between pages); daily/weekly report cards embedded in Overview; 7-day plan sub-page |
-| AI Advisor | Multi-round function calling, 14 local read-only tools (one placeholder for per-sample workout details), streaming output, evidence / action / clarification cards, local chat history, `ai_trace.jsonl` trace, automatic fallback to legacy single-turn "fact pack" mode |
+| AI Advisor | Multi-round function calling, 14 local read-only tools (including on-demand per-sample workout details via `get_workout_detail`), streaming output, evidence / action / clarification cards, local chat history, `ai_trace.jsonl` trace, automatic fallback to legacy single-turn "fact pack" mode |
 | Data sources | Health Connect (read-only), Mi Home scale cloud (optional, QR login), OPPO Health cloud (optional, disabled by default — see below) |
 | Settings | Profile, sources & permissions, AI model (base URL / model / API key / temperature), export & clear data, privacy & disclaimers |
 
@@ -146,7 +146,7 @@ Consumer wearables produce a lot of health data, but the built-in insights are u
 
 - Grab the APK from **[Releases](https://github.com/jinzhongxu/ai-health-for-oppo/releases)** or the artifacts of a GitHub Actions run. Builds are **debug-signed**; allow installation from unknown sources. Not on any app store.
 - No personal health data, API keys or third-party secrets are bundled. On first launch you grant Health Connect permissions, optionally scan the Mi Home QR code, and enter your own API key under Settings → AI Model.
-- Public APKs **do not include OPPO cloud sync** (no `OPPO_*` constants configured); they read OPPO Health data that has been synced to Health Connect. Finer private metrics require a self-built APK as described above.
+- Public APKs **do not include OPPO cloud sync** (no `OPPO_*` constants configured); they read OPPO Health data that has been synced to Health Connect. Finer private metrics and per-sample workout details require a self-built APK as described above (the `get_workout_detail` AI tool downloads the detail file on demand and caches it locally; without configuration it returns `NOT_AVAILABLE`).
 - Without a key or granted data you can still open the app and settings; data pages and AI will stay empty until configured.
 
 ### Does every commit ship an APK?
@@ -192,7 +192,7 @@ See [PRIVACY.md](PRIVACY.md) and [NOTICE.md](NOTICE.md).
 
 ### Roadmap / known limitations
 
-- Per-sample workout details (second-by-second HR, split paces, ground contact time, vertical oscillation, GPS tracks) are not wired up yet; the AI tool returns `NOT_AVAILABLE` instead of inventing numbers.
+- Per-sample workout details (second-by-second HR, per-kilometre splits, ground contact time, vertical oscillation, GPS tracks) are **downloaded on demand**: configure OPPO cloud read-only access and import credentials; the first query for a workout downloads, decrypts and caches the detail file locally, and later queries read the cache. Without configuration/authorization or on download failure the tool returns `NOT_AVAILABLE`; the AI never invents numbers. Splits are derived from the per-second cumulative distance (1 km splits plus a final partial split).
 - OPPO cloud and Mi cloud rely on unofficial interfaces and may break.
 - Sleep stages, HRV, wrist temperature and the recovery score are consumer-grade trend signals or transparent local estimates, not clinical measurements.
 - Signed release builds and localized UI are not yet provided (README is bilingual; app UI is Simplified Chinese).

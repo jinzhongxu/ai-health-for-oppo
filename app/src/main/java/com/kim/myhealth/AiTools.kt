@@ -117,7 +117,7 @@ object AiTools {
         ),
         "get_data_inventory" to fn(
             "get_data_inventory",
-            "列出本地当前有哪些健康数据以及覆盖情况：主表日期范围、近 30 天各指标的有效天数与最后日期、运动记录条数与最新日期、体成分记录数与最新测量、以及明确不可用的数据（运动逐点详情、VO2max、血压、血糖、饮食、腰围）。用户问题含糊（如「最近状态怎么样」）或不确定某项数据有没有时，先调用本工具，再决定取哪些数据。空白/缺失表示未采集或未同步，不等于 0。",
+            "列出本地当前有哪些健康数据以及覆盖情况：主表日期范围、近 30 天各指标的有效天数与最后日期、运动记录条数与最新日期、体成分记录数与最新测量、以及明确不可用的数据（VO2max、血压、血糖、饮食、腰围）。运动逐点详情不在此列：需要时用 get_workout_detail 按需下载。用户问题含糊（如「最近状态怎么样」）或不确定某项数据有没有时，先调用本工具，再决定取哪些数据。空白/缺失表示未采集或未同步，不等于 0。",
             schema(),
         ),
         "get_red_flags" to fn(
@@ -198,9 +198,15 @@ object AiTools {
         ),
         "get_workout_detail" to fn(
             "get_workout_detail",
-            "读取单次运动的逐点详情（每秒心率、配速、步频、触地时间、垂直振幅、左右平衡、垂直步幅比、跑力以及 GPS 轨迹）与分段统计。当前该功能尚未启用：固定返回 NOT_AVAILABLE 和未来可用的字段清单。" +
-                "调用后若仍为 NOT_AVAILABLE，必须如实说明「运动详情未同步、暂时只能基于概要分析」，严禁编造曲线、分段配速或跑姿数据。",
-            schema("version" to strProp("运动记录版本号（可选）")),
+            "读取单次运动的逐点详情：按需从 OPPO 健康云端下载并解密该次运动的详情文件（已缓存则直接读取），返回 summary（均值/极值等）、curves（按时间聚合的心率/配速/步频/海拔/距离，跑步还含触地时间/垂直振幅/左右平衡/垂直步幅比/跑力）、splits（默认每公里分段：时长/距离/配速/平均与最高心率/步频/步幅/爬升）和 gps 轨迹摘要。" +
+                "首次请求需要此构建已配置 OPPO 云端并导入凭证，可能需要几秒；之后走本地缓存。" +
+                "用 version（来自 list_workouts）或 date（yyyy-MM-dd，可加 sport 关键词）定位；都不传则取最新一次。" +
+                "若返回 ok=false（NOT_AVAILABLE/FAILED 等），只能基于 get_workout 的概要分析，并如实说明缺少逐点详情，严禁编造曲线、分段配速或跑姿数值。",
+            schema(
+                "version" to strProp("运动记录版本号（可选）"),
+                "date" to strProp("运动开始日期 yyyy-MM-dd（可选）"),
+                "sport" to strProp("项目关键词（与 date 合用可缩小范围，可选）"),
+            ),
         ),
         "get_body_composition" to fn(
             "get_body_composition",
@@ -274,7 +280,7 @@ object AiTools {
                 "get_vitals" -> getVitals(context, args)
                 "list_workouts" -> listWorkouts(args)
                 "get_workout" -> getWorkout(context, args)
-                "get_workout_detail" -> workoutDetailStub(args)
+                "get_workout_detail" -> getWorkoutDetail(context, args)
                 "get_body_composition" -> getBodyComposition(context, args)
                 "search_evidence" -> searchEvidence(context, args)
                 "get_playbook" -> getPlaybook(context, args)
@@ -471,7 +477,6 @@ object AiTools {
             .put("coverage_last_30d", coverage)
             .put("missing_last_30d", missing30)
             .put("not_available", JSONArray(listOf(
-                "运动逐点详情（心率曲线、分段配速、步频、触地时间、垂直振幅、左右平衡、GPS）：get_workout_detail 未启用",
                 "VO2max、血压、血糖（本工具层未提供）",
                 "饮食摄入与腰围实测（本地无记录）",
             )))
@@ -507,7 +512,6 @@ object AiTools {
         if (recent.none { it.num("睡眠HRV均值(ms)") != null }) gaps.put("最近 7 天无睡眠 HRV")
         if (recent.none { it.num("手腕温度(℃)") != null }) gaps.put("最近 7 天无手腕温度")
         gaps.put("饮食摄入与腰围实测（本地无记录）")
-        gaps.put("运动逐点详情（未启用）")
         val data = JSONObject()
             .put("window", "$from ~ $t")
             .put("flags", flags)
@@ -933,7 +937,7 @@ object AiTools {
             .put("has_more", filtered.size > items.length())
             .put("items", items)
         val notes = listOf(
-            "仅含 OPPO 健康同步的运动概要（无逐点心率曲线、分段配速、步频详情或 GPS）；配速为分'秒\"/km，步频为步/分钟。",
+            "这里只含 OPPO 健康同步的运动概要（无逐点心率曲线、分段配速、步频详情或 GPS）；需要逐点详情请再调 get_workout_detail（按需下载，可能不可用）。配速为分'秒\"/km，步频为步/分钟。",
             "空白日不等于没有运动，可能是记录尚未同步；如本地 0 条记录请如实说明「运动记录未同步」。",
             "不同项目（跑/骑/游/力量）的配速与心率不可直接横向比较。",
         )
@@ -941,7 +945,7 @@ object AiTools {
     }
 
     private fun findWorkouts(args: JSONObject): Pair<List<SportRecords.SportRecord>, String?> {
-        val version = args.optLong("version", 0L)
+        val version = args.strArg("version")?.toLongOrNull() ?: args.optLong("version", 0L)
         val dateStr = args.strArg("date")
         val keyword = args.strArg("sport")
         val base = when {
@@ -1011,7 +1015,7 @@ object AiTools {
             data.put("other_versions", JSONArray(matches.drop(1).take(5).map { it.version }))
         }
         val notes = listOf(
-            "只有运动概要（时长/距离/配速/心率/步频/消耗/爬升），没有逐点曲线、分段配速、跑姿或 GPS；需要这些请调 get_workout_detail，当前会返回 NOT_AVAILABLE。",
+            "这里只有运动概要（时长/距离/配速/心率/步频/消耗/爬升）；逐点曲线、每公里分段、跑姿与 GPS 请调 get_workout_detail（按需下载，若不可用会返回 NOT_AVAILABLE）。",
             "hr_max_estimate 用 Tanaka 公式（208−0.7×年龄）估算，avg_pct_hrmax/hrr 仅为粗强度参考：个体误差大、心率相对配速有滞后且受环境/咖啡因/疲劳影响，不是精确代谢阈值。",
             "同项目历史对比只用本人记录，小样本（n 很小）时仅作参考；不同项目不可直接横比。",
             NOTE_CORR,
@@ -1019,23 +1023,53 @@ object AiTools {
         return ok(data, notes, meta(context, "SportRecords 概要"))
     }
 
-    private fun workoutDetailStub(args: JSONObject): String {
-        val data = JSONObject()
-            .put("version", if (args.optLong("version", 0L) > 0L) args.optLong("version", 0L) else JSONObject.NULL)
-            .put("status", "NOT_ENABLED")
-            .put("planned_fields", JSONArray(listOf(
-                "heartRate", "pace", "cadence", "stanceTime", "verticalOscillation",
-                "stanceBalance", "verticalRatio", "runningPower", "elevation", "gps",
-            )))
-        return fail(
-            "NOT_AVAILABLE",
-            "运动逐点详情当前未启用：本地只保存了运动概要（时长/距离/配速/心率/步频汇总），尚无逐秒心率、分段配速、跑姿或 GPS 数据。",
-            listOf(
-                "只能基于 get_workout 的概要字段分析，并如实说明缺少逐点详情；严禁编造曲线、分段配速或跑姿数值。",
-                "该工具为预留接口：未来启用后返回同一结构（summary/splits/curves/gps），提示词与分析方式不需要改。",
-            ),
-            data,
+    private fun getWorkoutDetail(context: Context, args: JSONObject): String {
+        if (SportRecords.count == 0) {
+            return fail("NO_DATA", "本地没有运动记录（可能尚未同步）。", listOf("如实说明运动记录未同步；可基于每日活动/步数等数据分析，但不要编造某次运动。"))
+        }
+        val (matches, argErr) = findWorkouts(args)
+        if (argErr != null) return fail("BAD_ARG", argErr, softNotes())
+        val r = matches.firstOrNull()
+            ?: return fail(
+                "NOT_FOUND",
+                "未找到匹配的运动记录。可先用 list_workouts 查看可用日期与项目。",
+                listOf("最近的运动日期：${SportRecords.all.take(5).joinToString("、") { dateOf(it.startTs).toString() }}"),
+            )
+        val outcome = SportDetails.loadOrFetch(context, r)
+        val payload = outcome.payload
+        if (!outcome.ok || payload == null) {
+            val data = JSONObject()
+                .put("version", r.version)
+                .put("status", "NOT_AVAILABLE")
+                .put("workout_date", dateOf(r.startTs).toString())
+                .put("sport", r.sportName)
+                .put("planned_fields", JSONArray(listOf(
+                    "heartRate", "pace", "cadence", "stanceTime", "verticalOscillation",
+                    "stanceBalance", "verticalRatio", "runningPower", "elevation", "gps",
+                )))
+            return fail(
+                "NOT_AVAILABLE",
+                outcome.message ?: "本次运动的逐点详情当前无法获取。",
+                listOf(
+                    "只能基于 get_workout 的概要字段分析，并如实说明缺少逐点详情；严禁编造曲线、分段配速或跑姿数值。",
+                    "若原因是未配置/未授权，可提示用户在「设置 → 数据源与授权 → OPPO 健康云端」完成配置后重试。",
+                ),
+                data,
+            )
+        }
+        if (matches.size > 1) {
+            payload.put("other_versions", JSONArray(matches.drop(1).take(5).map { it.version }))
+        }
+        val source = if (outcome.cached) "本地缓存" else "OPPO 健康云端（已缓存）"
+        val notes = listOf(
+            "逐点详情来源：$source；1Hz 采样。curves 已按 resolution_sec 聚合（points 中每列对应 fields 数组的顺序），用于趋势判断，不代表逐秒原始值；配速单位为秒/公里。",
+            "海拔 elev_m 与爬升来自设备高程算法，存在误差；距离 dist_m 为该时间点累计距离。",
+            "跑姿字段（触地 stance_ms、垂直振幅 vertical_osc_cm、左右平衡 balance_pct、垂直步幅比 vertical_ratio_pct、跑力 power_w）只有设备与运动类型支持时才有；null 表示该段/该点未记录，不要当作 0。",
+            "splits 由逐秒累计距离切分（split_scheme=km_derived，每段 1 公里，index 为顺序；最后一段可能不足 1 公里；总距离不足 1 公里时为空、split_scheme=none）。分段统计取自该时间段内逐点样本。",
+            "单次运动表现仅作健身参考，不构成医疗建议或训练处方；心率受环境、咖啡因、疲劳等影响。",
+            NOTE_CORR,
         )
+        return ok(payload, notes, meta(context, "SportDetails v${r.version}").put("version", r.version))
     }
 
     private fun getBodyComposition(context: Context, args: JSONObject): String {

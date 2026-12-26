@@ -604,12 +604,15 @@ object OppoCloudClient {
 
     // ---------- 运动记录列表（只拉版本列表与逐版本概要，不下载详情文件） ----------
 
+    /** 一次性同步口令及其 RSA 密文：两者必须成对使用（详情文件的密钥用它解开）。 */
+    data class SyncKey(val localPw: String, val encryptKeyEnc: String)
+
     /**
-     * 生成一次同步用的一次性口令并加密，作为 `encryptKeyEnc`：
-     * localPW = UUID 去横线（32 位 hex）；encryptKeyEnc = Base64(RSA/ECB/PKCS1(UTF8(Base64(localPW))))。
+     * 生成一次同步用的一次性口令并加密：localPW = UUID 去横线（32 位 hex），
+     * encryptKeyEnc = Base64(RSA/ECB/PKCS1(UTF8(Base64(localPW))))。
      * 公钥来自本地构建配置 `OPPO_SPORT_RSA_PUB`（仅加密一次性随机口令，仓库不包含该值）。
      */
-    fun newEncryptKeyEnc(): String {
+    fun newSyncKey(): SyncKey {
         val pubKey = BuildConfig.OPPO_SPORT_RSA_PUB
         if (pubKey.isBlank()) {
             throw OppoCloudException("NOT_CONFIGURED", "此构建未配置 OPPO_SPORT_RSA_PUB（见 local.properties.example）")
@@ -620,8 +623,12 @@ object OppoCloudClient {
         val b64Pw = Base64.encodeToString(localPw.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
         cipher.init(Cipher.ENCRYPT_MODE, pub)
-        return Base64.encodeToString(cipher.doFinal(b64Pw.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        val encrypted = Base64.encodeToString(cipher.doFinal(b64Pw.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        return SyncKey(localPw, encrypted)
     }
+
+    /** 兼容只拉概要的调用方：内部生成随机口令，只返回密文。 */
+    fun newEncryptKeyEnc(): String = newSyncKey().encryptKeyEnc
 
     data class SportVersionPage(val versions: List<Long>, val hasMore: Boolean, val maxVersion: Long)
 

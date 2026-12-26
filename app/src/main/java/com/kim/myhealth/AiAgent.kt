@@ -31,6 +31,8 @@ object AiAgent {
     const val MAX_TOOL_ROUNDS = 5
     private const val MAX_CALLS_PER_ROUND = 8
     private const val TOOL_TIMEOUT_MS = 6_000L
+    /** 运动逐点详情首次需要从 OPPO 云端下载并解密，允许更长的单次等待。 */
+    private const val DETAIL_TOOL_TIMEOUT_MS = 30_000L
     private const val PROMPT_TOKEN_BUDGET = 90_000
     private const val RESULT_CHAR_CAP = 14_000
     private const val TRACE_FILE = "ai_trace.jsonl"
@@ -198,13 +200,14 @@ object AiAgent {
                         toolsUsed.add(label)
                         roundTools.add(label)
                         val t0 = SystemClock.elapsedRealtime()
-                        val executedResult = withTimeoutOrNull(TOOL_TIMEOUT_MS) {
+                        val timeoutMs = if (tc.name == "get_workout_detail") DETAIL_TOOL_TIMEOUT_MS else TOOL_TIMEOUT_MS
+                        val executedResult = withTimeoutOrNull(timeoutMs) {
                             runInterruptible(Dispatchers.IO) {
                                 AiTools.executeRaw(context, tc.name, tc.arguments)
                             }
                         }
                         val ms = SystemClock.elapsedRealtime() - t0
-                        result = executedResult ?: toolError("TIMEOUT", "工具 ${tc.name} 执行超过 ${TOOL_TIMEOUT_MS / 1000} 秒，已中止；可缩小查询范围后重试")
+                        result = executedResult ?: toolError("TIMEOUT", "工具 ${tc.name} 执行超过 ${timeoutMs / 1000} 秒，已中止；可缩小查询范围后重试")
                         val ok = result.startsWith("{\"ok\":true")
                         executed[signature] = result
                         trace(context, JSONObject()

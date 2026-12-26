@@ -2316,6 +2316,7 @@ private fun MyHealthScreen() {
                         OppoCloudClient.clearCredential(context)
                         // 运动记录属于该 OPPO 账号，清凭证时一并清掉，避免串号
                         SportRecords.clear(context)
+                        SportDetails.clear(context)
                         oppoCred = null
                         oppoStatus = "已清除 OPPO 云端凭证"
                         oppoError = ""
@@ -2359,7 +2360,10 @@ private fun MyHealthScreen() {
                             oppoError = "凭证格式不正确：需要包含 token、token_auth_id、ssoid"
                         } else {
                             // 换了账号：清掉上一账号的运动记录缓存，避免串号
-                            if (oppoCred != null && oppoCred?.ssoid != parsed.ssoid) SportRecords.clear(context)
+                            if (oppoCred != null && oppoCred?.ssoid != parsed.ssoid) {
+                                SportRecords.clear(context)
+                                SportDetails.clear(context)
+                            }
                             OppoCloudClient.saveCredential(context, parsed)
                             oppoCred = parsed
                             oppoError = ""
