@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -50,16 +52,18 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
-fun SoftButton(text: String, primary: Boolean = false, onClick: () -> Unit) {
+fun SoftButton(text: String, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     if (primary) {
         Button(
             onClick = onClick,
+            enabled = enabled,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.height(40.dp),
         ) { Text(text, style = MaterialTheme.typography.labelLarge) }
     } else {
         OutlinedButton(
             onClick = onClick,
+            enabled = enabled,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.height(40.dp),
         ) { Text(text, style = MaterialTheme.typography.labelLarge) }
@@ -117,6 +121,8 @@ fun TodayPage(
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
+            // 左右留出窗口内边距，让相邻页露出 12dp 边缘预览，提示可横滑
+            contentPadding = PaddingValues(horizontal = 24.dp),
             pageSpacing = 12.dp,
             beyondViewportPageCount = 1,
         ) { page ->
@@ -222,7 +228,7 @@ fun TodayPage(
             insight = sleepInsight,
             caption = sleepStage,
             spark = sleepSpark,
-            accent = Color(0xFF4F6488),
+            accent = MetricColors.sleep,
             tintTop = Color(0xFFEDF1F8),
             tintBottom = Color(0xFFF8FAFD),
             onClick = onOpenSleep,
@@ -514,13 +520,20 @@ private fun TodayGoalsCard(goals: List<HealthHistory.GoalProgress>) {
 /** 今日状态主卡里的大数字指标（无底框，用细竖线分隔）。 */
 @Composable
 private fun HeroStat(label: String, value: String, unit: String, modifier: Modifier = Modifier) {
+    // 系统字号放大时按比例回缩大数字，避免一行三个指标互相挤压截断
+    val fontScale = LocalDensity.current.fontScale
+    val shrink = if (fontScale > 1.3f) 1.3f / fontScale else 1f
     Column(modifier = modifier) {
         Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = Color(0xFFFFE6D0))
         Spacer(Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 value,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp).tnum(),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = (24 * shrink).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = (26 * shrink).sp,
+                ).tnum(),
                 color = Color.White,
                 maxLines = 1,
             )
@@ -648,25 +661,36 @@ private fun RecoveryCard(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                if (expanded) "收起 ▴" else "分项 ▾",
+                if (expanded) "收起明细 ▴" else "查看分项明细 ▾",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(6.dp))
+            // 独立热区：clip + clickable + padding 保证 ≥ 44dp 触达，且不依赖整卡点击
             Text(
                 "趋势 ›",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable { onOpenTrends() },
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onOpenTrends() }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
         Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
+                // 系统字号放大时按比例回缩 38sp 大数字，避免与状态词同行截断
+                val fontScale = LocalDensity.current.fontScale
+                val shrink = if (fontScale > 1.3f) 1.3f / fontScale else 1f
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         recovery.score?.toString() ?: "—",
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 38.sp, fontWeight = FontWeight.Medium, lineHeight = 40.sp).tnum(),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = (38 * shrink).sp,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = (40 * shrink).sp,
+                        ).tnum(),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
@@ -706,7 +730,7 @@ private fun RecoveryCard(
             if (spark != null && sparkNonNull >= 2) {
                 Spacer(Modifier.width(12.dp))
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(72.dp)) {
-                    Sparkline(spark, color = accent, heightDp = 38)
+                    Sparkline(spark, color = accent, heightDp = 38, label = "恢复分")
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "近 7 天恢复分",
@@ -801,10 +825,17 @@ private fun StatusCard(d: StatusCardData) {
         Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
+                // 与恢复卡同款：系统字号放大时回缩 38sp 大数字，防止整行截断
+                val fontScale = LocalDensity.current.fontScale
+                val shrink = if (fontScale > 1.3f) 1.3f / fontScale else 1f
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         d.value,
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 38.sp, fontWeight = FontWeight.Medium, lineHeight = 40.sp).tnum(),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = (38 * shrink).sp,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = (40 * shrink).sp,
+                        ).tnum(),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
@@ -845,7 +876,7 @@ private fun StatusCard(d: StatusCardData) {
             if (spark != null && spark.count { it != null } >= 2) {
                 Spacer(Modifier.width(12.dp))
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(72.dp)) {
-                    Sparkline(spark, color = d.accent, heightDp = 38)
+                    Sparkline(spark, color = d.accent, heightDp = 38, label = d.eyebrow)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "近 7 天",
@@ -884,20 +915,43 @@ private fun buildTodayTips(): Pair<List<String>, List<String>> {
 }
 
 @Composable
-fun TrendsPage(days: Int = 45) {
+fun TrendsPage(days: Int = 45, onAskAi: (() -> Unit)? = null) {
+    // 数据 → AI 交叉跳转：轻入口，把当前趋势页直接交给 AI 顾问解读
+    if (onAskAi != null) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("近 $days 天趋势", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(
+                "问 AI ›",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onAskAi() }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+    }
     val charts = listOf(
         "步数" to "步", "睡眠时长(分钟)" to "分钟", "静息心率(次/分)" to "bpm",
         "手腕温度(℃)" to "℃", "睡眠HRV均值(ms)" to "ms", "运动时长(分钟)" to "分钟",
         "血氧下限(%)" to "%", "活动消耗(千卡)" to "kcal",
+    )
+    // 指标语义色：睡眠=蓝、恢复/HRV/运动=绿、静息心率=琥珀，其余维持默认橙
+    val chartColors = mapOf(
+        "睡眠时长(分钟)" to MetricColors.sleep,
+        "静息心率(次/分)" to MetricColors.restingHr,
+        "睡眠HRV均值(ms)" to MetricColors.recovery,
+        "运动时长(分钟)" to MetricColors.recovery,
     )
     charts.forEach { (key, unit) ->
         if (key == "睡眠时长(分钟)" || key == "运动时长(分钟)") {
             // 时长类趋势图统一按小时展示（90 分 → 1.5 h）
             val title = if (key == "睡眠时长(分钟)") "睡眠时长（小时）" else "运动时长（小时）"
             val pts = HealthHistory.dailySeriesSlots(key, days).map { p -> p?.copy(value = p.value / 60.0) }
-            TrendChart(title, pts, "h")
+            TrendChart(title, pts, "h", color = chartColors[key] ?: MetricColors.steps)
         } else {
-            TrendChart(key, HealthHistory.dailySeriesSlots(key, days), unit)
+            TrendChart(key, HealthHistory.dailySeriesSlots(key, days), unit, color = chartColors[key] ?: MetricColors.steps)
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -905,7 +959,22 @@ fun TrendsPage(days: Int = 45) {
 }
 
 @Composable
-fun SleepPage() {
+fun SleepPage(onAskAi: (() -> Unit)? = null) {
+    if (onAskAi != null) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("近 45 天睡眠趋势", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(
+                "问 AI ›",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onAskAi() }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+    }
     SectionCard("睡眠概览", "近 30 天个人基线") {
         val rows: List<Pair<String, String?>> = listOf(
             "睡眠时长日均" to HealthHistory.avgLast("睡眠时长(分钟)", 30)?.let { "${HealthHistory.fmt(it / 60.0)} h" },
@@ -925,11 +994,19 @@ fun SleepPage() {
         "睡眠时长（小时）",
         HealthHistory.dailySeriesSlots("睡眠时长(分钟)", 45).map { p -> p?.copy(value = p.value / 60.0) },
         "h",
+        color = MetricColors.sleep,
+    )
+    // 虚线图例：窗口均值虚线没有独立刻度，补一行小字说明
+    Text(
+        "虚线为窗口均值",
+        style = MaterialTheme.typography.labelSmall,
+        color = Color(0xFF7A7264),
+        modifier = Modifier.padding(start = 4.dp),
     )
     Spacer(Modifier.height(12.dp))
-    TrendChart("睡眠质量百分位", HealthHistory.dailySeriesSlots("睡眠质量百分位(%)", 45), "%")
+    TrendChart("睡眠质量百分位", HealthHistory.dailySeriesSlots("睡眠质量百分位(%)", 45), "%", color = MetricColors.sleep)
     Spacer(Modifier.height(12.dp))
-    TrendChart("睡眠 HRV（ms）", HealthHistory.dailySeriesSlots("睡眠HRV均值(ms)", 45), "ms")
+    TrendChart("睡眠 HRV（ms）", HealthHistory.dailySeriesSlots("睡眠HRV均值(ms)", 45), "ms", color = MetricColors.recovery)
     Spacer(Modifier.height(12.dp))
     TrendChart("手腕温度偏差（℃）", HealthHistory.dailySeriesSlots("手腕温度(℃)", 45), "℃")
     Spacer(Modifier.height(14.dp))

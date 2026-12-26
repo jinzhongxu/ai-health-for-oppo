@@ -2,6 +2,7 @@ package com.kim.myhealth
 
 import android.graphics.Paint
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,9 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +35,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,6 +61,8 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -104,14 +105,16 @@ fun SportDetailScreen(
     var loading by remember(record.version) { mutableStateOf(true) }
     var data by remember(record.version) { mutableStateOf<SportDetails.DetailUi?>(null) }
     var error by remember(record.version) { mutableStateOf<String?>(null) }
+    var step by remember(record.version) { mutableStateOf<SportDetails.LoadStep?>(null) }
 
     LaunchedEffect(record.version, reloadKey) {
         loading = true
         data = null
         error = null
+        step = null
         val result = runCatching {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                SportDetails.loadUi(context, record)
+                SportDetails.loadUi(context, record) { s -> step = s }
             }
         }.getOrNull()
         if (result?.ok == true && result.data != null) {
@@ -128,7 +131,7 @@ fun SportDetailScreen(
         when {
             loading -> Column(modifier = Modifier.fillMaxSize()) {
                 DetailTopBar(record, onBack)
-                DetailLoading()
+                DetailLoading(step)
             }
             data != null -> DetailContent(record, data!!, onBack)
             else -> Column(modifier = Modifier.fillMaxSize()) {
@@ -175,23 +178,38 @@ private fun DetailTopBar(record: SportRecords.SportRecord, onBack: () -> Unit) {
 }
 
 @Composable
-private fun DetailLoading() {
+private fun DetailLoading(step: SportDetails.LoadStep?) {
     Box(modifier = Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
             Spacer(Modifier.height(14.dp))
             Text(
-                "正在准备逐点详情…",
+                when (step) {
+                    SportDetails.LoadStep.DOWNLOADING -> "正在从 OPPO 健康云端下载…"
+                    SportDetails.LoadStep.DECRYPTING -> "正在解密…"
+                    SportDetails.LoadStep.PARSING -> "正在解析数据…"
+                    // 缓存命中或阶段未上报：不显示具体阶段文案
+                    else -> "正在准备逐点详情…"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "首次查看会从 OPPO 健康云端下载并解密\n之后直接读取本机缓存",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth(0.62f),
+                strokeCap = StrokeCap.Round,
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
+            if (step == null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "首次查看会从 OPPO 健康云端下载并解密\n之后直接读取本机缓存",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
@@ -367,21 +385,45 @@ private fun DetailContent(
                 }
             }
         }
-        // 滚动离开地图后，用页面底色盖住状态栏区域，避免内容文字与系统图标重叠
+        // 滚动离开地图后：常驻精简顶栏（返回 + 标题），背景用 surface 渐变盖住状态栏与地图残留，
+        // 避免内容文字与系统图标重叠；随 showTopBarFade 出现/消失
         if (showTopBarFade) {
-            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(statusTop + 18.dp)
                     .background(
                         Brush.verticalGradient(
                             0f to MaterialTheme.colorScheme.surface,
-                            0.72f to MaterialTheme.colorScheme.surface,
+                            0.78f to MaterialTheme.colorScheme.surface,
                             1f to MaterialTheme.colorScheme.surface.copy(alpha = 0f),
                         ),
                     ),
-            )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "返回",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Text(
+                        record.sportName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
         }
     }
 }
@@ -430,7 +472,7 @@ private fun DetailMapHeader(
                 ),
         )
 
-        // 与列表页/加载页一致的返回箭头样式（原生 IconButton，无圆形底）
+        // 返回箭头：半透明圆底，保证在任意浅/深底图上可读
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -438,12 +480,21 @@ private fun DetailMapHeader(
                 .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
+            Surface(
+                onClick = onBack,
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回",
+                        tint = Color(0xFF2E2620),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
 
@@ -454,6 +505,7 @@ private fun DetailMapHeader(
                 .padding(end = 16.dp, bottom = 44.dp)
                 .clip(RoundedCornerShape(50))
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                .border(1.dp, Color.Black.copy(alpha = 0.08f), RoundedCornerShape(50))
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -484,6 +536,10 @@ private fun DetailMapHeader(
 
 @Composable
 private fun DetailHeroCard(ui: SportDetails.DetailUi) {
+    // 大字号（fontScale > 1.3）时核心数字缩小 20%，避免 34sp 数字换行/截断；单位与标签字号不变
+    val fs = LocalDensity.current.fontScale
+    val heroNumberSp = (34f / max(fs, 1f) * (if (fs > 1.3f) 0.8f * fs else fs)).sp
+    val heroNumberLineSp = (38f / max(fs, 1f) * (if (fs > 1.3f) 0.8f * fs else fs)).sp
     Card(
         modifier = Modifier
             .fillMaxWidth(),
@@ -497,9 +553,9 @@ private fun DetailHeroCard(ui: SportDetails.DetailUi) {
                     Text(
                         String.format(Locale.US, "%.2f", ui.distanceM / 1000.0),
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 34.sp,
+                            fontSize = heroNumberSp,
                             fontWeight = FontWeight.SemiBold,
-                            lineHeight = 38.sp,
+                            lineHeight = heroNumberLineSp,
                         ).tnum(),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -516,9 +572,9 @@ private fun DetailHeroCard(ui: SportDetails.DetailUi) {
                     Text(
                         detailClock(ui.durationSec),
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 34.sp,
+                            fontSize = heroNumberSp,
                             fontWeight = FontWeight.SemiBold,
-                            lineHeight = 38.sp,
+                            lineHeight = heroNumberLineSp,
                         ).tnum(),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -749,6 +805,8 @@ private fun DetailSplitsCard(splits: List<SportDetails.DetailSplit>, avgPace: Do
                 val pace = s.paceSecPerKm
                 val faster = pace != null && avgPace != null && pace <= avgPace
                 val paceColor = if (faster) DETAIL_COLOR_PACE else DETAIL_COLOR_ELEV
+                // 慢段底色用暖中性色，避免橙色文字叠橙色底在浅色模式下发灰
+                val paceBg = if (faster) paceColor.copy(alpha = 0.12f) else Color(0xFFF5E9DB)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
@@ -781,7 +839,7 @@ private fun DetailSplitsCard(splits: List<SportDetails.DetailSplit>, avgPace: Do
                             maxLines = 1,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(paceColor.copy(alpha = 0.12f))
+                                .background(paceBg)
                                 .padding(horizontal = 5.dp, vertical = 2.dp),
                         )
                     }
@@ -863,7 +921,12 @@ private fun SportChartCard(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            SportLineChart(values = values, color = color, invertY = invertY)
+            SportLineChart(
+                values = values,
+                color = color,
+                invertY = invertY,
+                description = "${title}曲线：${stat1Label} ${stat1Value}，${stat2Label} ${stat2Value}，共 ${valid.size} 个采样点",
+            )
             Spacer(Modifier.height(5.dp))
             val axisStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp).tnum()
             val axisColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -889,7 +952,7 @@ private fun SportChartCard(
 }
 
 @Composable
-private fun SportLineChart(values: List<Double?>, color: Color, invertY: Boolean) {
+private fun SportLineChart(values: List<Double?>, color: Color, invertY: Boolean, description: String = "") {
     val valid = values.filterNotNull()
     if (valid.size < 2) return
     val rawLo = valid.min()
@@ -901,7 +964,18 @@ private fun SportLineChart(values: List<Double?>, color: Color, invertY: Boolean
     val meanColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
     val mean = valid.average()
 
-    Canvas(modifier = Modifier.fillMaxWidth().height(104.dp)) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(104.dp)
+            .then(
+                if (description.isNotBlank()) {
+                    Modifier.semantics { contentDescription = description }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas

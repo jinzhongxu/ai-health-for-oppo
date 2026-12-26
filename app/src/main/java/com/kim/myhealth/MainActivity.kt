@@ -119,6 +119,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -1088,7 +1089,7 @@ private fun MyHealthScreen() {
             }
             val pageSubtitle = when (tab) {
                 0 -> "本地优先 · 个人专属"
-                1 -> "概览 · 趋势 · 睡眠 · 体成分 · 基线 · 运动"
+                1 -> "个人趋势与 30 天基线"
                 2 -> "本地工具驱动 · 证据库校验"
                 else -> "档案 · 授权 · 模型 · 备份"
             }
@@ -1338,11 +1339,34 @@ private fun MyHealthScreen() {
 
                                 item {
                                     val plan = LocalStore.loadPlan(context)
+                                    val aiAction = LocalStore.loadAiAction(context)
                                     SectionCard(
                                         "7 天个人化计划",
                                         if (plan == null) "按你的器械与最近趋势生成"
                                         else "进行中 · 起始 ${plan.start} · 已完成 ${plan.days.count { it.done }} / ${plan.days.size}",
                                     ) {
+                                        // AI 确认执行闭环的展示端：最近一条已确认的 AI 建议（截断 1 行），点击进计划页
+                                        if (aiAction != null) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable { dataSubTab = 5 }
+                                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    "AI 建议 · ${aiAction.first}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text("›", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Spacer(Modifier.height(10.dp))
+                                        }
                                         SoftButton(
                                             if (plan == null) "生成计划并开始打卡" else "打开计划与打卡",
                                             primary = true,
@@ -1384,14 +1408,14 @@ private fun MyHealthScreen() {
                                 contentPadding = pageListPadding,
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                item { TrendsPage() }
+                                item { TrendsPage(onAskAi = { tab = 2 }) }
                             }
                             2 -> LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = pageListPadding,
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                item { SleepPage() }
+                                item { SleepPage(onAskAi = { tab = 2 }) }
                             }
                             3 -> LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
@@ -1527,6 +1551,8 @@ private fun MyHealthScreen() {
                         onOptionClick = { opt -> ask(opt) },
                         onProposalDecision = { action, status ->
                             LocalStore.addAction(context, action, status)
+                            // 确认执行闭环：已确认的 AI 行动单独落存，供概览「7 天个人化计划」卡回显
+                            if (status == "confirmed") LocalStore.saveAiAction(context, action)
                             toast = if (status == "confirmed") "已记录行动确认，可在事实包中回看" else "已记录暂不采纳"
                             ask(if (status == "confirmed") "我已确认执行：$action，请给一个简洁的执行提醒" else "这项建议我暂不采纳，请给替代方案")
                         },
@@ -2591,7 +2617,7 @@ private fun SplashOverlay() {
             Text(
                 "本地优先 · 个人专属",
                 style = MaterialTheme.typography.labelMedium,
-                color = Color(0xFF8C7E70),
+                color = Color(0xFF6E675C), // 原 #8C7E70 在 #FAF8F5 上对比度不足 4.5:1，加深满足 WCAG AA
             )
         }
     }

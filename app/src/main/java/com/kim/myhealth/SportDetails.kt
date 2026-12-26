@@ -163,7 +163,11 @@ object SportDetails {
         data class Fail(val message: String) : Obtain()
     }
 
-    private fun obtain(context: Context, record: SportRecords.SportRecord): Obtain {
+    private fun obtain(
+        context: Context,
+        record: SportRecords.SportRecord,
+        onStep: ((LoadStep) -> Unit)? = null,
+    ): Obtain {
         val cached = file(context, record.version)
         if (cached.isFile) {
             val parsed = runCatching { parse(cached.readBytes()) }.getOrNull()
@@ -181,7 +185,7 @@ object SportDetails {
             return Obtain.Fail("OPPO 云端凭证已过期，请重新获取并导入后再试。")
         }
 
-        val result = runCatching { fetchAndParse(context, cred, record.version) }
+        val result = runCatching { fetchAndParse(context, cred, record.version, onStep) }
         val parsed = result.getOrNull()
         if (parsed == null) {
             val err = result.exceptionOrNull()
@@ -206,15 +210,29 @@ object SportDetails {
         }
     }
 
-    /** 详情页入口：返回强类型 UI 数据；失败原因同 [loadOrFetch]。 */
-    fun loadUi(context: Context, record: SportRecords.SportRecord): UiOutcome {
-        return when (val o = obtain(context, record)) {
-            is Obtain.Ok -> UiOutcome(true, buildUi(record, o.parsed, o.cached), cached = o.cached)
+    /** 详情页下载阶段（缓存命中时不会回调任何阶段，直接返回）。 */
+    enum class LoadStep { DOWNLOADING, DECRYPTING, PARSING, DONE }
+
+    /**
+     * 详情页入口：返回强类型 UI 数据；失败原因同 [loadOrFetch]。
+     * [onStep] 可选：云端下载/解密/解析前后回调阶段，供加载页展示进度；缓存命中时不回调。
+     */
+    fun loadUi(context: Context, record: SportRecords.SportRecord, onStep: ((LoadStep) -> Unit)? = null): UiOutcome {
+        return when (val o = obtain(context, record, onStep)) {
+            is Obtain.Ok -> {
+                onStep?.invoke(LoadStep.DONE)
+                UiOutcome(true, buildUi(record, o.parsed, o.cached), cached = o.cached)
+            }
             is Obtain.Fail -> UiOutcome(false, message = o.message, cached = false)
         }
     }
 
-    private fun fetchAndParse(context: Context, cred: OppoCloudClient.Credential, version: Long): Parsed {
+    private fun fetchAndParse(
+        context: Context,
+        cred: OppoCloudClient.Credential,
+        version: Long,
+        onStep: ((LoadStep) -> Unit)?,
+    ): Parsed {
         val key = OppoCloudClient.newSyncKey()
         val item = OppoCloudClient.fetchSportRecordMeta(cred, version, key.encryptKeyEnc)
             ?: throw IllegalStateException("云端未返回该运动记录")
@@ -227,17 +245,20 @@ object SportDetails {
         if (wrappedFileKey.isBlank() || url.isBlank()) throw IllegalStateException("详情签名信息不完整")
 
         val fileKey = unwrapFileKey(key.localPw, wrappedFileKey)
+        onStep?.invoke(LoadStep.DOWNLOADING)
         val blob = download(url)
         if (expectMd5.isNotBlank()) {
             val got = Base64.encodeToString(MessageDigest.getInstance("MD5").digest(blob), Base64.NO_WRAP)
             if (got != expectMd5) throw IllegalStateException("详情文件校验失败")
         }
+        onStep?.invoke(LoadStep.DECRYPTING)
         val plain = gcmDecrypt(fileKey, blob)
         val pb = if (plain.size >= 2 && plain[0] == 0x1f.toByte() && plain[1] == 0x8b.toByte()) {
             GZIPInputStream(ByteArrayInputStream(plain)).use { it.readBytes() }
         } else {
             plain
         }
+        onStep?.invoke(LoadStep.PARSING)
         val parsed = parse(pb)
         if (parsed.detail.ts.isEmpty()) throw IllegalStateException("详情文件没有逐点数据")
         save(context, version, pb)

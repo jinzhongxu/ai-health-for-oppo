@@ -30,6 +30,18 @@ val HeroGradient: List<Color> = listOf(
     Color(0xFFA8602E),
 )
 
+/**
+ * 指标语义色：同一指标在趋势图 / 状态卡 / 小趋势线中保持一致的颜色，
+ * 帮助用户跨页面识别指标类别（步数=暖橙、睡眠=蓝、恢复/HRV/运动=绿、静息心率=琥珀、步频=紫）。
+ */
+object MetricColors {
+    val steps = Color(0xFFC77B3F)
+    val sleep = Color(0xFF5B6DB8)
+    val recovery = Color(0xFF4F9D6B)
+    val restingHr = Color(0xFFE0A458)
+    val cadence = Color(0xFF7A6BA8)
+}
+
 /** 数字等宽（tabular figures），列表右对齐时不跳动。 */
 fun androidx.compose.ui.text.TextStyle.tnum(): androidx.compose.ui.text.TextStyle =
     copy(fontFeatureSettings = "tnum")

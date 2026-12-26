@@ -176,8 +176,8 @@ fun SettingsHome(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
+            // 展示卡：不再承载点击编辑入口（与下方「智能与分析 → 个人档案」列表行重复），编辑走列表行
             Card(
-                onClick = { onOpen(SettingPage.PROFILE) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
@@ -212,7 +212,7 @@ fun SettingsHome(
                                     .padding(horizontal = 11.dp, vertical = 5.dp),
                             ) {
                                 Text(
-                                    "点击编辑",
+                                    "我的画像",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )

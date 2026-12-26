@@ -18,6 +18,7 @@ object LocalStore {
     private const val KEY_MI_LAST_TS = "mi_last_ts_v1"
     private const val KEY_HC_FALLBACK = "hc_fallback_v1"
     private const val KEY_ARCHIVE_CHECK = "archive_check_ms_v1"
+    private const val KEY_AI_ACTION = "ai_action_v1"
     private const val CHAT_LIMIT = 120
     private val dateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
@@ -176,6 +177,26 @@ object LocalStore {
     fun addAction(ctx: Context, action: String, status: String) {
         append(ctx, KEY_ACTIONS, Entry(LocalDate.now().format(dateFmt), action, status))
     }
+
+    /**
+     * AI 行动建议「确认执行」闭环：只保留最近一条已确认 action，供概览「7 天个人化计划」卡展示。
+     * 轻量单键存储（不走 savePlan 结构，Plan 的 days/review 语义不适合承载 AI 建议）。
+     */
+    fun saveAiAction(ctx: Context, action: String, ts: Long = System.currentTimeMillis()) {
+        runCatching {
+            prefs(ctx).edit()
+                .putString(KEY_AI_ACTION, JSONObject().put("action", action).put("ts", ts).toString())
+                .apply()
+        }
+    }
+
+    fun loadAiAction(ctx: Context): Pair<String, Long>? = runCatching {
+        prefs(ctx).getString(KEY_AI_ACTION, null)?.let { raw ->
+            val o = JSONObject(raw)
+            val action = o.optString("action").takeIf { it.isNotBlank() } ?: return null
+            action to o.optLong("ts", 0L)
+        }
+    }.getOrNull()
 
     /** AI 顾问对话记录：本地持久化，最多保留最近 120 条消息，重开 App 仍可见。 */
     fun chatMessages(ctx: Context): List<DeepSeekClient.ChatMessage> = runCatching {

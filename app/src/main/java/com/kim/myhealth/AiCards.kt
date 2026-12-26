@@ -25,10 +25,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -567,6 +571,10 @@ private fun ClarificationCard(card: AiCard.Clarification, onOptionClick: (String
 
 @Composable
 private fun ProposalCard(card: AiCard.Proposal, onDecision: (String, String) -> Unit) {
+    // 确认执行闭环：确认后按钮变「已纳入 ✓」禁用态；同文案建议重启 App 后仍保持已纳入
+    // （初始态读 LocalStore 最近一条已确认 AI action）
+    val context = LocalContext.current
+    var decided by remember(card.action) { mutableStateOf(LocalStore.loadAiAction(context)?.first == card.action) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -598,9 +606,19 @@ private fun ProposalCard(card: AiCard.Proposal, onDecision: (String, String) -> 
             }
         }
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SoftButton("确认执行", primary = true, onClick = { onDecision(card.action, "confirmed") })
-            SoftButton("暂不采纳", onClick = { onDecision(card.action, "rejected") })
+        if (decided) {
+            SoftButton("已纳入 ✓", primary = true, enabled = false, onClick = {})
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SoftButton("确认执行", primary = true, onClick = {
+                    decided = true
+                    onDecision(card.action, "confirmed")
+                })
+                SoftButton("暂不采纳", onClick = {
+                    decided = true
+                    onDecision(card.action, "rejected")
+                })
+            }
         }
     }
 }

@@ -26,7 +26,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,7 +73,7 @@ fun MetricTile(
         }
         if (spark != null && spark.any { it != null }) {
             Spacer(Modifier.height(6.dp))
-            Sparkline(spark)
+            Sparkline(spark, label = label)
         }
     }
 }
@@ -80,16 +85,29 @@ fun Sparkline(
     modifier: Modifier = Modifier,
     color: Color = Color(0xFFC67940),
     heightDp: Int = 24,
+    label: String? = null,
 ) {
     val line = color
     val vals = points.filterNotNull()
     if (vals.size < 2 || points.size < 2) return
+    // 无障碍摘要：指标名 + 最新值 + 有记录天数（TalkBack 读取）
+    val latest = points.lastOrNull { it != null }?.value
+    val recorded = points.count { it != null }
+    val a11yText = buildString {
+        if (!label.isNullOrBlank()) append("$label：")
+        append("趋势小图，最新 ${latest?.let { HealthHistory.fmt(it) } ?: "—"}，$recorded 天有记录")
+    }
     val lo = vals.minOf { it.value }
     val hi = vals.maxOf { it.value }
     val span = max(hi - lo, if (hi == 0.0) 1.0 else abs(hi) * 0.05)
     val yMin = lo - span * 0.2
     val yMax = hi + span * 0.2
-    Canvas(modifier = modifier.fillMaxWidth().height(heightDp.dp)) {
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(heightDp.dp)
+            .semantics { contentDescription = a11yText },
+    ) {
         val w = size.width
         val h = size.height
         val pad = 3.dp.toPx()
@@ -136,7 +154,8 @@ private fun yAxisDigits(v: Double): Int = if (abs(v) >= 100.0) 0 else 1
  * 趋势折线图：
  * - 每日一个槽位（points 中的 null 表示当日未记录），缺失处断开、不补零、不连线；
  * - 仅画折线与最新点，避免逐点圆点造成的噪声；
- * - 左侧给 min / mid / max 三档刻度，虚线为窗口均值。
+ * - 左侧给 min / mid / max 三档刻度，虚线为窗口均值；
+ * - 峰值 / 最低点上方有小字锚标；外层带无障碍摘要。
  */
 @Composable
 fun TrendChart(
@@ -145,8 +164,9 @@ fun TrendChart(
     unit: String = "",
     showBaseline: Boolean = true,
     heightDp: Int = 132,
+    color: Color = Color(0xFFC67940),
 ) {
-    val line = Color(0xFFC67940)
+    val line = color
     val grid = Color(0xFFE3D6C6)
     val meanColor = Color(0xFFC9B49C)
     val vals = points.filterNotNull()
@@ -160,10 +180,17 @@ fun TrendChart(
     val yMax = hi + span * 0.15
     val labelDigits = yAxisDigits(max(abs(yMin), abs(yMax)))
     val lastIdx = points.indexOfLast { it != null }
+    // 无障碍摘要：指标名 + 均值 + 最新值 + 有记录天数（TalkBack 读取）
+    val unitSuffix = if (unit.isNotBlank()) " $unit" else ""
+    val a11yText = if (!valid) "$title：暂无记录"
+    else "$title：均值 ${HealthHistory.fmt(mean!!)}$unitSuffix，" +
+        "最新 ${HealthHistory.fmt(vals.last().value)}$unitSuffix，${vals.size} 天有记录"
+    val textMeasurer = rememberTextMeasurer()
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics { contentDescription = a11yText }
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -266,6 +293,32 @@ fun TrendChart(
                     val c = Offset(xOf(lastIdx), yOf(p.value))
                     drawCircle(Color.White, radius = 5.5.dp.toPx(), center = c)
                     drawCircle(line, radius = 3.5.dp.toPx(), center = c)
+                }
+
+                // 极值锚标：峰值 / 最低点上方 10sp 灰色小字，x 位置 clamp 到画布内 12dp 边距
+                val anchorStyle = TextStyle(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFF7A7264),
+                    textAlign = TextAlign.Center,
+                )
+                fun drawAnchor(label: String, cx: Float, py: Float) {
+                    val layout = textMeasurer.measure(label, anchorStyle, maxLines = 1)
+                    val margin = 12.dp.toPx()
+                    val maxLeft = (w - margin - layout.size.width).coerceAtLeast(0f)
+                    val left = (cx - layout.size.width / 2f).coerceIn(margin.coerceAtMost(maxLeft), maxLeft)
+                    val top = (py - layout.size.height - 5.dp.toPx()).coerceAtLeast(0f)
+                    drawText(layout, topLeft = Offset(left, top))
+                }
+                val nonNullIdx = points.indices.filter { points[it] != null }
+                if (nonNullIdx.isNotEmpty()) {
+                    val maxIdx = nonNullIdx.maxByOrNull { points[it]!!.value }!!
+                    val minIdx = nonNullIdx.minByOrNull { points[it]!!.value }!!
+                    val u = if (unit.isNotBlank()) " $unit" else ""
+                    drawAnchor("峰值 ${HealthHistory.fmt(points[maxIdx]!!.value)}$u", xOf(maxIdx), yOf(points[maxIdx]!!.value))
+                    if (minIdx != maxIdx) {
+                        drawAnchor("最低 ${HealthHistory.fmt(points[minIdx]!!.value)}$u", xOf(minIdx), yOf(points[minIdx]!!.value))
+                    }
                 }
             }
         }
