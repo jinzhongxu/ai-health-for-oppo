@@ -1,23 +1,75 @@
 # 本地构建配置（示例）——复制为 local.properties 后按需填写。
-# local.properties 已在 .gitignore 中，不会提交到仓库；CI 中可用同名环境变量注入。
+# local.properties 已在 .gitignore 中，不会提交到仓库；同名环境变量也可用，CI 里可放 GitHub Actions Secrets。
 #
 # Copy this file to local.properties and fill in as needed.
-# local.properties is gitignored; CI can inject the same names as environment variables.
+# local.properties is gitignored; the same names also work as environment variables
+# (e.g. GitHub Actions Secrets).
 
-# Android SDK 路径（本机构建需要；CI 通常无需填写）
+# Android SDK 路径（本机构建需要；CI 通常无需填写 / auto-detected on CI）
 # sdk.dir=/path/to/Android/sdk
 
-# ---------------------------------------------------------------------------
+
+# ===========================================================================
 # 可选：OPPO 健康云端只读同步（非 OPPO 官方公开 API）
-# Optional: OPPO Health cloud read-only sync (unofficial/private protocol)
+# Optional: OPPO Health cloud read-only sync (unofficial / private protocol)
+# ===========================================================================
 #
-# 仓库不包含任何 OPPO 应用标识或密钥；不填写时 App 仍可通过 Health Connect
-# 读取 OPPO 健康同步的数据，设置页的云端入口会显示「未配置」。
-# These values are NOT shipped with the repository. Leave blank to keep cloud sync
-# disabled; Health Connect-based data flow still works.
+# 【这是什么】
+# OPPO 健康 App（包名 com.heytap.health）访问其运动健康云
+# https://sport.health.heytapmobi.com/sporthealth/ 时使用的应用侧协议常量，
+# 用于给请求加 appid、版本头、HmacSHA256 签名和一次性 RSA 加密口令。
+# 公开仓库和公开 APK 不包含这些值；不填也能正常使用 Health Connect 数据通道。
 #
-# 请只填写你自己合法获取的值；使用前请自行评估第三方服务条款与账号风险。
-# Only fill in values you obtained lawfully; evaluate third-party ToS and account risk yourself.
+# 【不填会怎样】
+# 6 个值全部非空才算“已配置”；缺任意一个，App 设置页的「OPPO 健康云端」仍显示
+# 「未配置」，自动同步跳过、请求返回 NOT_CONFIGURED。
+# 其余功能（Health Connect、米家秤、AI 顾问）不受影响。
+#
+# 【变量含义 / 格式线索】（变量名与源码 OppoCloudClient.kt 一一对应）
+#   OPPO_APP_ID
+#       应用标识。放进请求头 appid，并作为签名参数 appid。
+#       形态：Base64 风格字母数字串，约 22 个字符（解码约 16 字节），常以 M 开头。
+#   OPPO_APP_KEY_VERSION
+#       应用密钥版本号。放进请求头 app-key-version。
+#       形态：约 13 位纯数字串（不同版本可能不同）。
+#   OPPO_DYN / OPPO_STAT
+#       一对配套的随机串，两者按字符交替拼接（取较短长度），拼出的字符串作为
+#       XXTEA 密钥去解密 OPPO_ENC。
+#       形态：字母数字串，长度不相同（本地一组是 36 位 / 31 位，仅作形态参考）。
+#   OPPO_ENC
+#       Base64 字符串（约 40 个字符，解码约 28 字节），XXTEA 密文；
+#       用上面 DYN/STAT 交错拼出的密钥解密后，得到 HMAC-SHA256 请求签名密钥。
+#   OPPO_SPORT_RSA_PUB
+#       RSA 公钥，Base64 编码的 X.509 SubjectPublicKeyInfo（约 392 个字符，2048 位）；
+#       只用于加密同步运动记录时的一次性随机口令，不参与签名。
+#
+# 【怎么拿到这些值（思路）】
+# 1. 这些值来自你本人合法持有的 OPPO 健康客户端（Android 版 com.heytap.health）。
+#    请对照「与你手机上 / 你要同步的账号相匹配的版本」自行读取其应用配置；
+#    本项目不会也不能替你分发它们。
+# 2. 版本要对齐：OppoCloudClient.kt 顶部的 APP_PACKAGE / APP_VERSION /
+#    VERSION_NAME（当前为 com.heytap.health / 6093700 / 6.9.37_a7d98c1_260920）
+#    要与这些常量来源版本一致，否则签名或接口可能被服务端拒绝；若版本不同，
+#    请同时改那三个常量。
+# 3. 若 OPPO 官方给你提供了开放平台 / 合作方凭据，也可以用你自己的合法凭据，
+#    但接口路径与签名规则需要你自行适配。
+#
+# 【填写方式】
+#   方式 A（本机）：复制本文件为 local.properties，取消注释放回 6 行并填值；
+#   方式 B（临时）：在 shell 里 export 同名环境变量，Gradle 读取优先级为
+#                  local.properties > 环境变量；
+#   方式 C（CI）：把 6 个名字加到 GitHub Actions Secrets，并在 workflow 的
+#                  build 步骤里透传为 env（注意不要写进日志或上传的 Artifact）。
+#
+# 【自检】
+#   ./gradlew assembleDebug
+#   装到手机后到「设置 → 数据源与授权」看 OPPO 健康云端卡片：不再显示「未配置」
+#   即构建时已带上常量（是否真能同步还要看设置里粘贴的 OPPO 云凭证是否有效）。
+#
+# 【安全提醒】
+# - 不要把填好的 local.properties、构建出的带常量 APK、截图或日志提交 / 发到公开处。
+# - 请只填写你自己合法获取的值；这是非官方私有接口，使用前请自行评估 OPPO 服务条款
+#   与账号风险。
 # ---------------------------------------------------------------------------
 # OPPO_APP_ID=
 # OPPO_APP_KEY_VERSION=
