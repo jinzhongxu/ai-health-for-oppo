@@ -42,7 +42,7 @@ OPPO 健康（以及多数手环/手表 App）有数据，但分析通常停留�
 - **Android 手机**：Android 8.0（API 26）及以上；需要设备可用 **Health Connect**（Android 14+ 内置，较旧系统需另行安装）。本项目在 OPPO 手机（PLQ110）+ OPPO Watch S2 上实测。
 - **数据来源**：OPPO 健康 / 手表已把数据写入 Health Connect；其他厂商的 Health Connect 数据同样可读。
 - **米家体重秤 / 体脂秤（可选）**：支持米家 App 扫码授权的秤类设备，体重秤与体脂秤均可接入。授权后会列出该米家账号下的秤，由你选择接入哪一台并记住；体脂秤提供 21 项体成分，体重秤仅体重。不连接不影响其他功能。
-- **OPPO 云端细分指标（可选，默认不启用）**：属于非官方私有接口。**开源仓库不包含任何 OPPO 应用标识、密钥或协议常量**；公开构建默认关闭该能力（设置页显示「未配置」）。如需自用，请将 `local.properties.example` 复制为 `local.properties` 并填入你自行合法获取的 `OPPO_*` 值后自行构建；也可通过环境变量 / GitHub Actions Secrets 注入。使用前请自行评估第三方服务条款与账号风险。
+- **OPPO 云端细分指标（可选，默认不启用）**：属于非官方私有接口。**开源仓库不包含任何 OPPO 应用标识、密钥或协议常量**；公开构建默认关闭该能力（设置页显示「未配置」）。如需自用，请将 `local.properties.example` 复制为 `local.properties` 并填入你自行合法获取的 `OPPO_*` 值后自行构建（值可从开源项目 [foxlesbiao/oppo-health-cloud-mcp](https://github.com/foxlesbiao/oppo-health-cloud-mcp) 对照获取）；也可通过环境变量 / GitHub Actions Secrets 注入。使用前请自行评估第三方服务条款与账号风险。
 - **AI 模型**：需要自备 DeepSeek API Key 或任意兼容 OpenAI `chat/completions` 且支持 `tools` 的端点。不填 Key 时数据浏览功能仍可用，仅 AI 对话不可用。
 
 ### 下载即用吗？
@@ -137,7 +137,7 @@ Consumer wearables produce a lot of health data, but the built-in insights are u
 - **Android phone**: Android 8.0 (API 26)+ with **Health Connect** available (built into Android 14+, installable on older versions). Tested on an OPPO phone (PLQ110) with OPPO Watch S2.
 - **Data source**: OPPO Health / your watch must sync data into Health Connect. Health Connect data from other vendors also works.
 - **Mi Home weight / body-composition scales (optional)**: any scale (weight-only or body-composition) authorized via Mi Home QR. After authorization the app lists the scales on your account and lets you choose which one to use, then remembers it. Weight-only scales provide weight; body-composition scales provide 21 metrics. Not required for other features.
-- **OPPO cloud fine-grained metrics (optional, off by default)**: unofficial private interface. **This repository ships no OPPO app identifiers, keys or protocol constants.** Public builds keep it disabled ("Not configured" in Settings). To enable it for personal use, copy `local.properties.example` to `local.properties`, fill in `OPPO_*` values you obtained lawfully yourself, and build locally (or inject them as environment variables / GitHub Actions secrets). Evaluate third-party ToS and account risk before use.
+- **OPPO cloud fine-grained metrics (optional, off by default)**: unofficial private interface. **This repository ships no OPPO app identifiers, keys or protocol constants.** Public builds keep it disabled ("Not configured" in Settings). To enable it for personal use, copy `local.properties.example` to `local.properties`, fill in `OPPO_*` values you obtained lawfully yourself (see the open-source [foxlesbiao/oppo-health-cloud-mcp](https://github.com/foxlesbiao/oppo-health-cloud-mcp) for reference), and build locally (or inject them as environment variables / GitHub Actions secrets). Evaluate third-party ToS and account risk before use.
 - **AI model**: bring your own DeepSeek API key or any OpenAI-compatible `chat/completions` endpoint supporting `tools`. Without a key, data pages still work; only AI chat is disabled.
 
 ### Can I download and use it right away?
@@ -196,6 +196,32 @@ See [PRIVACY.md](PRIVACY.md) and [NOTICE.md](NOTICE.md).
 - OPPO cloud and Mi cloud rely on unofficial interfaces and may break.
 - Sleep stages, HRV, wrist temperature and the recovery score are consumer-grade trend signals or transparent local estimates, not clinical measurements.
 - Signed release builds and localized UI are not yet provided (README is bilingual; app UI is Simplified Chinese).
+
+---
+
+## 鸣谢 / Acknowledgements
+
+本项目的协议研究、接口兼容与数据接入参考了以下开源项目（均为 MIT 许可，版权归原作者所有；本项目与它们没有隶属或背书关系）：
+
+- [foxlesbiao/oppo-health-cloud-mcp](https://github.com/foxlesbiao/oppo-health-cloud-mcp) — OPPO 健康云端只读客户端与 MCP。**本项目可选的 OPPO 云端同步得以实现，主要参考了它的接口与签名研究**；想自己填写 `local.properties` 里的 `OPPO_*` 常量，也可以直接对照这个项目。
+- [AlexxIT/SmartScaleConnect](https://github.com/AlexxIT/SmartScaleConnect) — 跨生态智能秤数据同步。
+- [Sowevo/ha-xiaomi-scale-cloud](https://github.com/Sowevo/ha-xiaomi-scale-cloud) — 米家体重秤云端报告（Home Assistant 集成）。
+- [jonathanmullerr/xiaomi-s400](https://github.com/jonathanmullerr/xiaomi-s400) — 米家 S400 体脂秤云端读取 / 扫码登录参考。
+- [bqj6666/OHSync](https://github.com/bqj6666/OHSync) — 把国行 OPPO 健康数据同步进 Health Connect 的 LSPosed 模块（需要 root / Xposed 环境）。国行 OPPO 健康本身不写入 Health Connect，想走公开版的 Health Connect 路线时可用于配套桥接。
+
+感谢以上作者及所有公开分享健康数据接口研究的开源社区成员。
+
+---
+
+This project referenced the following open-source projects for protocol research, interface compatibility and data access (all MIT-licensed; copyright belongs to their authors; this project is not affiliated with or endorsed by them):
+
+- [foxlesbiao/oppo-health-cloud-mcp](https://github.com/foxlesbiao/oppo-health-cloud-mcp) — OPPO Health cloud read-only client & MCP server. **Our optional OPPO cloud sync was made possible mainly by its protocol/signature research**; you can also use it as a reference for filling the `OPPO_*` values in `local.properties`.
+- [AlexxIT/SmartScaleConnect](https://github.com/AlexxIT/SmartScaleConnect) — cross-ecosystem smart-scale sync.
+- [Sowevo/ha-xiaomi-scale-cloud](https://github.com/Sowevo/ha-xiaomi-scale-cloud) — Mi Home cloud scale reports (Home Assistant integration).
+- [jonathanmullerr/xiaomi-s400](https://github.com/jonathanmullerr/xiaomi-s400) — Mi Scale S400 cloud library and QR login reference.
+- [bqj6666/OHSync](https://github.com/bqj6666/OHSync) — LSPosed module that syncs mainland-China OPPO Health data into Health Connect (requires root / Xposed). Mainland OPPO Health does not write to Health Connect itself; this can bridge the gap if you want to use the public build's Health Connect path.
+
+Thanks to these authors and to the wider open-source community sharing health-data interface research.
 
 ---
 

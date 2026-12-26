@@ -24,6 +24,16 @@ AI Health for OPPO is an unofficial open-source project. It is not affiliated wi
 - OPPO Health cloud sync and Mi Home cloud sync are optional, user-initiated integrations with unofficial interfaces. No third-party application identifiers, keys or protocol secrets are shipped in this repository; OPPO cloud sync is disabled unless you configure your own values in `local.properties` / environment variables.
 - Health Connect is provided by Google / Android; available record types depend on the device and the apps writing data.
 
+## Open-source acknowledgements
+
+Protocol research and interoperability references (MIT-licensed, by their respective authors; no affiliation or endorsement):
+
+- [foxlesbiao/oppo-health-cloud-mcp](https://github.com/foxlesbiao/oppo-health-cloud-mcp) — OPPO Health cloud protocol / signing reference for the optional OPPO cloud sync.
+- [AlexxIT/SmartScaleConnect](https://github.com/AlexxIT/SmartScaleConnect) — cross-ecosystem smart-scale sync.
+- [Sowevo/ha-xiaomi-scale-cloud](https://github.com/Sowevo/ha-xiaomi-scale-cloud) — Mi Home cloud scale reports for Home Assistant.
+- [jonathanmullerr/xiaomi-s400](https://github.com/jonathanmullerr/xiaomi-s400) — Mi Scale S400 cloud library / QR login reference.
+- [bqj6666/OHSync](https://github.com/bqj6666/OHSync) — LSPosed bridge from mainland OPPO Health to Health Connect (companion option).
+
 ## Playbooks
 
 `app/src/main/assets/playbooks.json` contains original analysis checklists inspired by general sports-science / sleep-health concepts; they are optional prompts, not medical protocols.
