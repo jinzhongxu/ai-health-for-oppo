@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original schematic sport icon for AI Health for OPPO (hand-authored, not copied from any third-party app). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:pathData="M12,4.2 m-1.9,0 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0"
+        android:fillColor="#FFFFFFFF"/>
+    <path android:pathData="M12,7 L11.4,13 M11.4,13 L7.8,16 L6.2,20 M11.4,13 L15.6,16.4 L16,20 M11.8,8.4 L7.2,9.4 M11.8,8.4 L16,7.4 M3,8.2 L5.6,8.2 M2.4,11.8 L4.8,11.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"/>
+</vector>

@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.MyHealth" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FFF6F7F9</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@drawable/splash_bg</item>
+    </style>
+</resources>

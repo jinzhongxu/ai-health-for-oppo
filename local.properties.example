@@ -1,0 +1,27 @@
+# 本地构建配置（示例）——复制为 local.properties 后按需填写。
+# local.properties 已在 .gitignore 中，不会提交到仓库；CI 中可用同名环境变量注入。
+#
+# Copy this file to local.properties and fill in as needed.
+# local.properties is gitignored; CI can inject the same names as environment variables.
+
+# Android SDK 路径（本机构建需要；CI 通常无需填写）
+# sdk.dir=/path/to/Android/sdk
+
+# ---------------------------------------------------------------------------
+# 可选：OPPO 健康云端只读同步（非 OPPO 官方公开 API）
+# Optional: OPPO Health cloud read-only sync (unofficial/private protocol)
+#
+# 仓库不包含任何 OPPO 应用标识或密钥；不填写时 App 仍可通过 Health Connect
+# 读取 OPPO 健康同步的数据，设置页的云端入口会显示「未配置」。
+# These values are NOT shipped with the repository. Leave blank to keep cloud sync
+# disabled; Health Connect-based data flow still works.
+#
+# 请只填写你自己合法获取的值；使用前请自行评估第三方服务条款与账号风险。
+# Only fill in values you obtained lawfully; evaluate third-party ToS and account risk yourself.
+# ---------------------------------------------------------------------------
+# OPPO_APP_ID=
+# OPPO_APP_KEY_VERSION=
+# OPPO_DYN=
+# OPPO_STAT=
+# OPPO_ENC=
+# OPPO_SPORT_RSA_PUB=

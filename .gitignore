@@ -1,0 +1,30 @@
+# Gradle / Android
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+.DS_Store
+
+# Local machine config and signing secrets
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+*.ap_
+
+# Personal health data must never be committed
+app/src/main/assets/health_history.json
+health_data/
+hc_export/
+sync_from_phone.sh
+
+# Logs / temp
+*.log
+*.hprof
