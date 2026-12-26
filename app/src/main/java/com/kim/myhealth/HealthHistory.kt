@@ -458,7 +458,9 @@ object HealthHistory {
                 if (ts <= 0L) return@mapNotNull null
                 val map = linkedMapOf<String, String>()
                 map["测量时间"] = java.time.Instant.ofEpochMilli(ts).atZone(zone).format(fmt)
-                map["设备"] = "米家体脂秤 S400"
+                val devName = o.optString("deviceName").takeIf { it.isNotBlank() && it != "null" }
+                val devModel = o.optString("device").takeIf { it.isNotBlank() && it != "null" }
+                map["设备"] = devName ?: devModel ?: "米家秤"
                 bodyFieldMap.forEach { (col, key) ->
                     val v = o.opt(key)
                     if (v != null && v != JSONObject.NULL) {

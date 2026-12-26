@@ -207,7 +207,9 @@ fun TodayPage(
         }
         body?.num("肌肉量(kg)")?.let { add("肌肉 ${HealthHistory.fmt(it, 1)} kg") }
     }.joinToString(" · ").ifBlank { "暂无体成分数据" }
-    val bodyCaption = body?.let { b -> if (b.date.isNotBlank()) "${b.date.takeLast(5)} 米家 S400 测量" else "" }.orEmpty()
+    val bodyCaption = body?.let { b ->
+        if (b.date.isNotBlank()) "${b.date.takeLast(5)} ${b.str("设备").ifBlank { "米家秤" }} 测量" else ""
+    }.orEmpty()
 
     Spacer(Modifier.height(14.dp))
     StatusCard(
@@ -955,12 +957,14 @@ fun BodyPage() {
     val latest = HealthHistory.latestBody()
     val first = HealthHistory.body.firstOrNull()
     if (latest == null) {
-        InfoBanner("暂无体成分数据，请在「同步与导出」授权米家 S400 后同步。")
+        InfoBanner("暂无体重/体成分数据，请在「设置 → 数据源与授权 → 米家体重/体脂秤」授权并选择设备后同步。")
         return
     }
+    val deviceName = latest.str("设备").ifBlank { "米家秤" }
+    val hasBia = latest.num("体脂率(%)") != null
     LightHeroCard(
-        eyebrow = "BIA BODY COMPOSITION",
-        title = "米家体脂秤 S400",
+        eyebrow = if (hasBia) "BIA BODY COMPOSITION" else "WEIGHT TREND",
+        title = deviceName,
         meta = "最近测量 ${latest.time}",
     ) {
         LightStat("体重", HealthHistory.fmt(latest.num("体重(kg)")), "kg", modifier = Modifier.weight(1f))
@@ -969,36 +973,50 @@ fun BodyPage() {
     }
     Spacer(Modifier.height(14.dp))
 
-    SectionCard("体成分明细", "实测与算法估算分组展示，看趋势不看单点") {
-        Text("设备直读", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        GaugeRow("即时心率", HealthHistory.fmt(latest.num("即时心率(次/分)"), 0) + " bpm")
-        Spacer(Modifier.height(6.dp))
-        Hairline()
-        Spacer(Modifier.height(8.dp))
-        Text("BIA 算法估算", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val items = listOf(
-            "BMI" to HealthHistory.fmt(latest.num("BMI")),
-            "内脏脂肪等级" to HealthHistory.fmt(latest.num("内脏脂肪等级"), 0),
-            "基础代谢率" to HealthHistory.fmt(latest.num("基础代谢率(kcal)"), 0) + " kcal",
-            "骨骼肌量" to HealthHistory.fmt(latest.num("骨骼肌量(kg)")) + " kg",
-            "体水分量" to HealthHistory.fmt(latest.num("体水分量(kg)")) + " kg",
-            "蛋白质量" to HealthHistory.fmt(latest.num("蛋白质量(kg)")) + " kg",
-            "骨盐量" to HealthHistory.fmt(latest.num("骨盐量(kg)")) + " kg",
-            "去脂体重" to HealthHistory.fmt(latest.num("去脂体重(kg)")) + " kg",
-            "推测腰臀比" to HealthHistory.fmt(latest.num("推测腰臀比"), 2),
-        )
-        items.forEach { (k, v) -> GaugeRow(k, v) }
+    if (hasBia) {
+        SectionCard("体成分明细", "实测与算法估算分组展示，看趋势不看单点") {
+            Text("设备直读", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            GaugeRow("即时心率", HealthHistory.fmt(latest.num("即时心率(次/分)"), 0) + " bpm")
+            Spacer(Modifier.height(6.dp))
+            Hairline()
+            Spacer(Modifier.height(8.dp))
+            Text("BIA 算法估算", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val items = listOf(
+                "BMI" to HealthHistory.fmt(latest.num("BMI")),
+                "内脏脂肪等级" to HealthHistory.fmt(latest.num("内脏脂肪等级"), 0),
+                "基础代谢率" to HealthHistory.fmt(latest.num("基础代谢率(kcal)"), 0) + " kcal",
+                "骨骼肌量" to HealthHistory.fmt(latest.num("骨骼肌量(kg)")) + " kg",
+                "体水分量" to HealthHistory.fmt(latest.num("体水分量(kg)")) + " kg",
+                "蛋白质量" to HealthHistory.fmt(latest.num("蛋白质量(kg)")) + " kg",
+                "骨盐量" to HealthHistory.fmt(latest.num("骨盐量(kg)")) + " kg",
+                "去脂体重" to HealthHistory.fmt(latest.num("去脂体重(kg)")) + " kg",
+                "推测腰臀比" to HealthHistory.fmt(latest.num("推测腰臀比"), 2),
+            )
+            items.forEach { (k, v) -> GaugeRow(k, v) }
+        }
+        Spacer(Modifier.height(14.dp))
+    } else {
+        InfoBanner("当前接入的设备只上报体重，未提供体脂率、肌肉量等 BIA 体成分；可在「设置 → 数据源与授权 → 米家体重/体脂秤」更换为米家体脂秤。")
+        Spacer(Modifier.height(14.dp))
     }
-    Spacer(Modifier.height(14.dp))
 
-    val keys = listOf("体重(kg)" to "kg", "体脂率(%)" to "%", "肌肉量(kg)" to "kg", "内脏脂肪等级" to "级")
+    val keys = if (hasBia) {
+        listOf("体重(kg)" to "kg", "体脂率(%)" to "%", "肌肉量(kg)" to "kg", "内脏脂肪等级" to "级")
+    } else {
+        listOf("体重(kg)" to "kg")
+    }
     keys.forEach { (k, unit) ->
         TrendChart(k, HealthHistory.bodySeries(k, 60), unit)
         Spacer(Modifier.height(12.dp))
     }
     if (first != null) {
         SectionCard("长期变化", "${first.time.take(10)} → ${latest.time.take(10)} · 共 ${HealthHistory.body.size} 次测量") {
-            listOf("体重(kg)" to "kg", "体脂率(%)" to "个百分点", "肌肉量(kg)" to "kg", "基础代谢率(kcal)" to "kcal").forEach { (k, u) ->
+            val changeKeys = if (hasBia) {
+                listOf("体重(kg)" to "kg", "体脂率(%)" to "个百分点", "肌肉量(kg)" to "kg", "基础代谢率(kcal)" to "kcal")
+            } else {
+                listOf("体重(kg)" to "kg")
+            }
+            changeKeys.forEach { (k, u) ->
                 val a = first.num(k); val b = latest.num(k)
                 if (a != null && b != null) GaugeRow(k, "${HealthHistory.fmt(a)} → ${HealthHistory.fmt(b)}（${if (b - a > 0) "+" else ""}${HealthHistory.fmt(b - a)} $u）")
             }

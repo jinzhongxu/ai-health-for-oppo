@@ -204,7 +204,7 @@ object AiTools {
         ),
         "get_body_composition" to fn(
             "get_body_composition",
-            "读取米家体脂秤的体成分：最新测量的体重、体脂率、脂肪量、肌肉量、骨骼肌、体水分、内脏脂肪、基础代谢、身体年龄、身体评分、身体类型，以及窗口内体重/体脂变化与 7 日 EMA 体重、目标体重差值。" +
+            "读取米家体重秤/体脂秤的测量：最新体重及（体脂秤提供的）体脂率、脂肪量、肌肉量、骨骼肌、体水分、内脏脂肪、基础代谢、身体年龄、身体评分、身体类型，以及窗口内体重/体脂变化与 7 日 EMA 体重、目标体重差值。体重秤缺失的 BIA 字段为 null。" +
                 "参数 days（默认 30，1–365）决定趋势窗口。BIA 为估算，受水合/进食/运动影响；只看多日趋势、不解读单日波动，不用于诊断肥胖。",
             schema("days" to intProp("趋势窗口天数 1–365，默认 30", 1, 365)),
         ),
@@ -1042,12 +1042,13 @@ object AiTools {
         val days = (args.intArg("days") ?: 30).coerceIn(1, 365)
         val body = HealthHistory.body.sortedBy { it.time }
         val latest = body.lastOrNull()
-            ?: return fail("NO_DATA", "本地没有体成分测量记录（米家体脂秤尚未同步）。", softNotes())
+            ?: return fail("NO_DATA", "本地没有体重/体成分测量记录（米家秤尚未同步）。", softNotes())
         val t = today()
         val from = t.minusDays((days - 1).toLong()).toString()
         val window = body.filter { it.date >= from && it.date <= t.toString() }
         val latestJson = JSONObject()
             .put("time", latest.time)
+            .putStrOrNull("device", latest.str("设备").ifBlank { null })
             .put("weight_kg", if (latest.num("体重(kg)") != null) numOut(latest.num("体重(kg)")) else JSONObject.NULL)
             .put("body_fat_pct", if (latest.num("体脂率(%)") != null) numOut(latest.num("体脂率(%)")) else JSONObject.NULL)
             .put("bmi", if (latest.num("BMI") != null) numOut(latest.num("BMI")) else JSONObject.NULL)
@@ -1104,12 +1105,16 @@ object AiTools {
             .put("latest", latestJson)
             .put("trend", trend)
             .put("goal", goal)
-        val notes = listOf(
-            "体成分为米家体脂秤 S400 的生物电阻抗（BIA）估算，受水合、进食、运动、测量时间影响；除体重外均为算法估计，不用于诊断肥胖或肌肉疾病。",
-            "看多日/多周趋势与 7 日 EMA，不解读单日波动；体重、体脂与肌肉量应一起看。",
-            "delta_kg 为正=当前体重高于目标（需减），为负=低于目标（需增）；目标未设置时为 null，不要假设用户想减重。",
-        )
-        return ok(data, notes, meta(context, "HealthHistory.body（米家体脂秤）"))
+        val hasBia = latest.num("体脂率(%)") != null
+        val notes = buildList {
+            add(
+                if (hasBia) "体成分为米家体脂秤的生物电阻抗（BIA）估算，受水合、进食、运动、测量时间影响；除体重外均为算法估计，不用于诊断肥胖或肌肉疾病。"
+                else "当前接入的米家秤仅上报体重（体重秤），体脂率/肌肉量等 BIA 字段为 null，不要推断或编造缺失指标。",
+            )
+            add("看多日/多周趋势与 7 日 EMA，不解读单日波动；体重、体脂与肌肉量应一起看。")
+            add("delta_kg 为正=当前体重高于目标（需减），为负=低于目标（需增）；目标未设置时为 null，不要假设用户想减重。")
+        }
+        return ok(data, notes, meta(context, "HealthHistory.body（米家秤）"))
     }
 
     private fun searchEvidence(context: Context, args: JSONObject): String {

@@ -252,9 +252,9 @@ fun HeroCard(
             modifier = Modifier.weight(1f),
         )
         LightStat(
-            label = "米家体脂秤",
+            label = "米家秤",
             value = if (miAuthorized) "已连接" else "未连接",
-            caption = "S400 · BIA",
+            caption = "体重 / BIA",
             modifier = Modifier.weight(1f),
         )
     }

@@ -19,7 +19,7 @@ OPPO 健康（以及多数手环/手表 App）有数据，但分析通常停留�
 
 本项目是一个 Android 个人健康数据工作台 + AI 分析助手：
 
-- **把个人数据汇总到本机**：通过 **Health Connect** 读取 OPPO 健康等写入的步数、睡眠、心率、HRV、血氧、运动记录等；可选同步 **米家体脂秤 S400** 的 21 项体成分；可选通过非官方只读接口同步 OPPO 健康云端的细分指标（腕温、睡眠 HRV、呼吸暂停评估等）。
+- **把个人数据汇总到本机**：通过 **Health Connect** 读取 OPPO 健康等写入的步数、睡眠、心率、HRV、血氧、运动记录等；可选同步 **米家体重秤 / 体脂秤**（授权后从账号下的秤设备中选择：体脂秤含 21 项体成分，体重秤仅体重）；可选通过非官方只读接口同步 OPPO 健康云端的细分指标（腕温、睡眠 HRV、呼吸暂停评估等）。
 - **把数据变成可追问的分析**：内置一个**本地工具驱动的 AI Agent**。模型不是一次性塞一段固定摘要，而是根据你的问题，**自行调用 14 个本地只读工具**（睡眠、恢复、区间对比、运动列表、体成分、生命征象、证据库、分析框架等）取数，再结合你的个人档案给出可执行建议。
 - **本地优先、自带模型**：数据默认只存在手机本地；你使用**自己的 API Key**（DeepSeek 或任意 OpenAI 兼容且支持 tools 的模型端点）。只有你主动提问时，问题与本次选中的工具结果才会发给你配置的模型端点。无账号、无遥测、无广告、无内置个人数据。
 - **证据与护栏**：内置 30 篇精简循证文献（按主题与关键结论整理，A/B/C 分级）+ 3 个可选分析框架（恢复、训练负荷、单次运动复盘）。AI 的证据卡必须来自本地证据库，库外引用会被确定性代码删除；同时有急症/诊断类输入的输入过滤、输出护栏、工具循环上限与回退模式。
@@ -41,7 +41,7 @@ OPPO 健康（以及多数手环/手表 App）有数据，但分析通常停留�
 
 - **Android 手机**：Android 8.0（API 26）及以上；需要设备可用 **Health Connect**（Android 14+ 内置，较旧系统需另行安装）。本项目在 OPPO 手机（PLQ110）+ OPPO Watch S2 上实测。
 - **数据来源**：OPPO 健康 / 手表已把数据写入 Health Connect；其他厂商的 Health Connect 数据同样可读。
-- **米家体脂秤（可选）**：支持米家 App 扫码授权的体脂秤（S400 等同协议型号）。不连接不影响其他功能。
+- **米家体重秤 / 体脂秤（可选）**：支持米家 App 扫码授权的秤类设备，体重秤与体脂秤均可接入。授权后会列出该米家账号下的秤，由你选择接入哪一台并记住；体脂秤提供 21 项体成分，体重秤仅体重。不连接不影响其他功能。
 - **OPPO 云端细分指标（可选，默认不启用）**：属于非官方私有接口。**开源仓库不包含任何 OPPO 应用标识、密钥或协议常量**；公开构建默认关闭该能力（设置页显示「未配置」）。如需自用，请将 `local.properties.example` 复制为 `local.properties` 并填入你自行合法获取的 `OPPO_*` 值后自行构建；也可通过环境变量 / GitHub Actions Secrets 注入。使用前请自行评估第三方服务条款与账号风险。
 - **AI 模型**：需要自备 DeepSeek API Key 或任意兼容 OpenAI `chat/completions` 且支持 `tools` 的端点。不填 Key 时数据浏览功能仍可用，仅 AI 对话不可用。
 
@@ -114,7 +114,7 @@ Consumer wearables produce a lot of health data, but the built-in insights are u
 
 **AI Health for OPPO** is an Android personal health workspace with a tool-using AI analyst:
 
-- **Bring your data together, on-device**: reads steps, sleep, heart rate, HRV, SpO₂, workouts and more from **Health Connect** (where OPPO Health and other apps write); optionally syncs 21 body-composition metrics from a **Mi Scale S400** via Mi Home QR authorization; optionally reads finer OPPO Health cloud metrics (wrist temperature, sleep HRV, apnea assessment, etc.) through an unofficial read-only interface.
+- **Bring your data together, on-device**: reads steps, sleep, heart rate, HRV, SpO₂, workouts and more from **Health Connect** (where OPPO Health and other apps write); optionally syncs from **Mi Home weight / body-composition scales** after QR authorization (you pick which scale on your account to use; body-composition scales provide 21 metrics, weight-only scales provide weight); optionally reads finer OPPO Health cloud metrics (wrist temperature, sleep HRV, apnea assessment, etc.) through an unofficial read-only interface.
 - **Ask real questions**: a hand-written **local-tool-calling agent**. Instead of stuffing a fixed summary into one prompt, the model chooses from **14 local read-only tools** (sleep, recovery, period comparison, workouts, body composition, vitals, evidence library, playbooks, …) based on your question, then answers with actionable suggestions grounded in your own data.
 - **Local-first, bring your own model**: data stays on your phone. You supply your own API key for DeepSeek or any OpenAI-compatible endpoint that supports `tools`. Your question and the selected tool results are sent to your configured endpoint only when you ask. No accounts, no analytics, no bundled personal data.
 - **Evidence & guardrails**: a compact library of 30 graded evidence entries (A/B/C) and 3 optional playbooks (recovery, training load, single-workout review). Evidence cards must come from the in-app library; out-of-library citations are dropped deterministically. Input/output safety filters, tool-loop caps, timeouts and a legacy fallback mode are included.
@@ -136,7 +136,7 @@ Consumer wearables produce a lot of health data, but the built-in insights are u
 
 - **Android phone**: Android 8.0 (API 26)+ with **Health Connect** available (built into Android 14+, installable on older versions). Tested on an OPPO phone (PLQ110) with OPPO Watch S2.
 - **Data source**: OPPO Health / your watch must sync data into Health Connect. Health Connect data from other vendors also works.
-- **Mi body-composition scale (optional)**: Mi Home QR-authorized scales (S400 and protocol-compatible models). Not required for other features.
+- **Mi Home weight / body-composition scales (optional)**: any scale (weight-only or body-composition) authorized via Mi Home QR. After authorization the app lists the scales on your account and lets you choose which one to use, then remembers it. Weight-only scales provide weight; body-composition scales provide 21 metrics. Not required for other features.
 - **OPPO cloud fine-grained metrics (optional, off by default)**: unofficial private interface. **This repository ships no OPPO app identifiers, keys or protocol constants.** Public builds keep it disabled ("Not configured" in Settings). To enable it for personal use, copy `local.properties.example` to `local.properties`, fill in `OPPO_*` values you obtained lawfully yourself, and build locally (or inject them as environment variables / GitHub Actions secrets). Evaluate third-party ToS and account risk before use.
 - **AI model**: bring your own DeepSeek API key or any OpenAI-compatible `chat/completions` endpoint supporting `tools`. Without a key, data pages still work; only AI chat is disabled.
 

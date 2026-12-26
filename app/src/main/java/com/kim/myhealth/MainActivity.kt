@@ -27,6 +27,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -296,7 +298,12 @@ private fun MyHealthScreen() {
     var miError by remember { mutableStateOf("") }
     var showClearMiConfirm by remember { mutableStateOf(false) }
     var miReport by remember { mutableStateOf<MiScaleSync.SyncReport?>(null) }
-    // 今日页刷新时后台增量同步体脂秤数据（与手动同步互斥）
+    // 米家秤设备选择：授权后从账号下所有体重秤/体脂秤中选一台并记住
+    var miDevice by remember { mutableStateOf<MiCloudClient.DeviceInfo?>(null) }
+    var miDeviceList by remember { mutableStateOf<List<MiCloudClient.DeviceInfo>>(emptyList()) }
+    var miDeviceBusy by remember { mutableStateOf(false) }
+    var miShowDevicePicker by remember { mutableStateOf(false) }
+    // 今日页刷新时后台增量同步米家秤数据（与手动同步互斥）
     var miAutoSyncing by remember { mutableStateOf(false) }
     var lastMiAutoAt by remember { mutableStateOf(0L) }
     // OPPO 健康云端同步状态（方案 A：凭证由电脑端登录生成后导入，App 只读云端）
@@ -345,6 +352,7 @@ private fun MyHealthScreen() {
         sdkStatus = status
         cfg = ModelSettings.load(context)
         miCred = runCatching { MiCloudClient.loadCredential(context) }.getOrNull()
+        miDevice = runCatching { MiCloudClient.loadSelectedDevice(context) }.getOrNull()
         oppoCred = runCatching { OppoCloudClient.loadOrImportCredential(context) }.getOrNull()
         oppoCloudDays = HealthHistory.cloudDayCount
         oppoArchivedDays = HealthHistory.cloudArchivedDayCount
@@ -365,7 +373,7 @@ private fun MyHealthScreen() {
         }
     }
 
-    fun runMiSync(cred: MiCloudClient.Credential) {
+    fun runMiSync(cred: MiCloudClient.Credential, device: MiCloudClient.DeviceInfo? = miDevice) {
         if (miBusy || miAutoSyncing) return
         miBusy = true
         miError = ""
@@ -373,16 +381,65 @@ private fun MyHealthScreen() {
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    MiScaleSync.sync(context, cred, onProgress = { p -> miProgress = p })
+                    MiScaleSync.sync(context, cred, device = device, onProgress = { p -> miProgress = p })
                 }
             }.onSuccess {
                 miReport = it
-                miProgress = "同步完成：${it.count} 条体成分记录（本地直存）"
+                miProgress = "同步完成：${it.device?.label ?: "米家秤"} 共 ${it.count} 条记录（本地直存）"
             }.onFailure { e ->
                 miError = "米家同步失败：${e.javaClass.simpleName}: ${e.message}"
                 miProgress = ""
             }
             miBusy = false
+        }
+    }
+
+    fun selectMiDevice(dev: MiCloudClient.DeviceInfo, cred: MiCloudClient.Credential?) {
+        MiCloudClient.saveSelectedDevice(context, dev)
+        // 换设备后重新确定测量档案与增量游标，避免沿用上一台秤的档案
+        LocalStore.clearMiSyncState(context)
+        miDevice = dev
+        miShowDevicePicker = false
+        miDeviceList = emptyList()
+        miError = ""
+        if (cred != null) runMiSync(cred, dev) else miProgress = "已选择设备：${dev.label}"
+    }
+
+    /**
+     * 读取米家账号下的秤类设备列表（体重秤 / 体脂秤都会列出）：
+     * - 仅 1 台且不是主动更换：自动选中并同步；
+     * - 多台且还没有已选设备：弹出选择框让用户挑，不静默挑第一台；
+     * - 主动更换设备（alwaysPick）：即使只有 1 台也展示，便于确认。
+     */
+    fun loadMiDevices(cred: MiCloudClient.Credential, alwaysPick: Boolean = false) {
+        if (miDeviceBusy) return
+        miDeviceBusy = true
+        miError = ""
+        miProgress = "读取米家设备列表…"
+        scope.launch {
+            val res = runCatching { withContext(Dispatchers.IO) { MiCloudClient.discoverScaleDevices(cred) } }
+            res.onSuccess { list ->
+                miDeviceList = list
+                when {
+                    list.isEmpty() -> {
+                        miError = "账号下未发现体重秤/体脂秤设备，请确认设备已绑定在扫码授权的米家账号下"
+                        miProgress = ""
+                    }
+                    list.size == 1 && !alwaysPick -> {
+                        miDeviceBusy = false
+                        selectMiDevice(list.first(), cred)
+                        return@launch
+                    }
+                    else -> {
+                        miShowDevicePicker = true
+                        miProgress = "发现 ${list.size} 台秤设备，请选择要接入的设备"
+                    }
+                }
+            }.onFailure {
+                miError = "读取米家设备列表失败：${it.javaClass.simpleName}: ${it.message}"
+                miProgress = ""
+            }
+            miDeviceBusy = false
         }
     }
 
@@ -473,7 +530,7 @@ private fun MyHealthScreen() {
         return result.isSuccess
     }
 
-    /** 米家体脂秤自动增量同步（本地直存，不写 HC）；返回 Job 供手动下拉等待，节流或忙碌时返回 null。 */
+    /** 米家秤自动增量同步（本地直存，不写 HC）；返回 Job 供手动下拉等待，节流或忙碌时返回 null。 */
     fun startMiAutoSync(manual: Boolean): Job? {
         val cred = miCred ?: return null
         val throttled = !manual && SystemClock.elapsedRealtime() - lastMiAutoAt < MI_AUTO_SYNC_MIN_INTERVAL_MS
@@ -482,12 +539,12 @@ private fun MyHealthScreen() {
         lastMiAutoAt = SystemClock.elapsedRealtime()
         return scope.launch(Dispatchers.IO) {
             try {
-                val r = MiScaleSync.syncIncremental(context, cred)
+                val r = MiScaleSync.syncIncremental(context, cred, device = miDevice)
                 Log.d("MyHealthMi", "auto sync checked added=${r.added} total=${r.total}")
                 if (r.added > 0) {
                     withContext(Dispatchers.Main) {
-                        miReport = MiScaleSync.SyncReport(r.total, r.profileName, r.profileId, r.latest, r.exportPath)
-                        miProgress = "已自动同步 ${r.added} 条新体成分（本地直存）"
+                        miReport = MiScaleSync.SyncReport(r.total, r.profileName, r.profileId, r.latest, r.exportPath, miDevice)
+                        miProgress = "已自动同步 ${r.added} 条新测量（本地直存）"
                         miError = ""
                     }
                 }
@@ -855,6 +912,12 @@ private fun MyHealthScreen() {
         }
     }
 
+    // 已授权但还没有选定设备（老版本升级 / 重新授权后）：自动读一次设备列表，单台直接迁移，多台弹出选择
+    LaunchedEffect(miCred, miDevice) {
+        val cred = miCred ?: return@LaunchedEffect
+        if (miDevice == null && !miDeviceBusy) loadMiDevices(cred)
+    }
+
     LaunchedEffect(tab, granted.size, client, HealthHistory.hcFallbackEnabled, todayRefreshTick) {
         // 从其他标签切回今日页 / 授权状态或 HC 兜底开关变化：自动刷新（米家 + OPPO 云端 + HC 兜底）
         if (tab == 0) refreshToday(TODAY_AUTO_REFRESH_MIN_MS)
@@ -869,8 +932,12 @@ private fun MyHealthScreen() {
         var done = false
         while (!done) {
             val result = runCatching { withContext(Dispatchers.IO) { MiCloudClient.pollQr(session) } }
-            if (result.isFailure) {
-                miError = "扫码登录失败：${result.exceptionOrNull()?.javaClass?.simpleName}: ${result.exceptionOrNull()?.message}"
+            val failure = result.exceptionOrNull()
+            // 关闭二维码对话框会取消本协程：这是正常取消，不应当作登录失败提示
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            if (failure != null) {
+                miError = "扫码登录失败：${failure.javaClass.simpleName}: ${failure.message}"
+                miProgress = ""
                 miQr = null
                 miBusy = false
                 done = true
@@ -879,13 +946,15 @@ private fun MyHealthScreen() {
             val cred = result.getOrNull()
             if (cred != null) {
                 MiCloudClient.saveCredential(context, cred)
-                // 换了账号或重新授权：清掉增量游标，下次走全量同步确定本人档案
+                // 换了账号或重新授权：清掉增量游标与已选设备，重新从该账号的设备列表里选择
                 LocalStore.clearMiSyncState(context)
                 miCred = cred
-                miProgress = "米家授权成功，准备同步…"
+                miDevice = null
+                miDeviceList = emptyList()
+                miProgress = "米家授权成功，读取设备列表…"
                 miBusy = false
-                runMiSync(cred)
                 miQr = null
+                loadMiDevices(cred)
                 done = true
             } else {
                 delay(2000)
@@ -1003,7 +1072,7 @@ private fun MyHealthScreen() {
                 isDataSub -> "按你的器械与最近趋势生成 · 每日打卡"
                 else -> when (settingPage) {
                     SettingPage.PROFILE -> "性别 · 出生日期 · 身高 · 目标体重 · 运动目的"
-                    SettingPage.SOURCES -> "Health Connect · 米家体脂秤 S400 · OPPO 健康云端"
+                    SettingPage.SOURCES -> "Health Connect · 米家体重/体脂秤 · OPPO 健康云端"
                     SettingPage.MODEL -> "DeepSeek / OpenAI 兼容端点"
                     SettingPage.EXPORT -> "Health Connect 原文 JSONL"
                     SettingPage.PRIVACY -> "本地优先 · 消费级趋势信号"
@@ -1291,7 +1360,14 @@ private fun MyHealthScreen() {
                                         icon = Icons.Rounded.Settings,
                                     ) {
                                         LabeledValue("Health Connect", "${granted.size} / ${readPermissions().size} 项读取权限")
-                                        LabeledValue("米家体脂秤 S400", if (miCred != null) "已连接" else "未连接")
+                                        LabeledValue(
+                                            "米家体重/体脂秤",
+                                            when {
+                                                miCred == null -> "未连接"
+                                                miDevice == null -> "已授权 · 未选设备"
+                                                else -> "已连接 · ${miDevice!!.label}"
+                                            },
+                                        )
                                         LabeledValue("OPPO 健康云端", if (oppoCred != null) "已连接" else "未连接")
                                         Spacer(Modifier.height(12.dp))
                                         SoftButton("前往设置 · 数据源与授权", primary = true, onClick = {
@@ -1557,20 +1633,37 @@ private fun MyHealthScreen() {
                     }
                     item {
                         SectionCard(
-                            title = "米家体脂秤 S400",
-                            subtitle = "体成分 BIA · 云授权 · 本地直存（不写 HC）",
+                            title = "米家体重 / 体脂秤",
+                            subtitle = "体重秤 & BIA 体脂秤 · 云授权 · 本地直存（不写 HC）",
                             icon = Icons.Rounded.Favorite,
-                            pill = if (miCred != null) "已连接" else "未连接",
-                            pillTone = if (miCred != null) StatusTone.SUCCESS else StatusTone.NEUTRAL,
+                            pill = when {
+                                miCred == null -> "未连接"
+                                miDevice == null -> "未选设备"
+                                else -> "已连接"
+                            },
+                            pillTone = when {
+                                miCred == null -> StatusTone.NEUTRAL
+                                miDevice == null -> StatusTone.WARN
+                                else -> StatusTone.SUCCESS
+                            },
                         ) {
                             Text(
                                 if (miCred != null) "已授权小米账号（ID …${miCred!!.userId.takeLast(4)}）"
-                                else "扫码一次后可长期读取本人云端测量记录",
+                                else "扫码一次后可长期读取本人云端测量记录（体重秤与体脂秤均支持）",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "本地保存完整 21 项体成分 JSONL（不再写入 Health Connect），今日页 / 体成分页 / 事实包直接读取。",
+                                if (miCred != null) {
+                                    val dev = miDevice
+                                    if (dev != null) "当前设备：${dev.label}（${dev.model}）"
+                                    else "尚未选择设备：点击「选择设备」从该账号下的秤中挑选要接入的一台"
+                                } else "授权后会列出账号下所有秤设备，由你选择要接入的一台并记住。",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "本地保存测量记录 JSONL（BIA 体脂秤含完整 21 项体成分，体重秤仅体重；不再写入 Health Connect），今日页 / 体成分页 / 事实包直接读取。",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Spacer(Modifier.height(12.dp))
@@ -1588,27 +1681,39 @@ private fun MyHealthScreen() {
                                                 }
                                         }
                                     },
-                                    enabled = !miBusy,
+                                    enabled = !miBusy && !miDeviceBusy,
                                     modifier = Modifier.weight(1f).height(42.dp),
                                     shape = RoundedCornerShape(12.dp),
                                 ) { Text(if (miCred == null) "扫码授权" else "重新扫码", maxLines = 1) }
                                 if (miCred != null) {
                                     OutlinedButton(
                                         onClick = { runMiSync(miCred!!) },
-                                        enabled = !miBusy && !miAutoSyncing,
+                                        enabled = !miBusy && !miAutoSyncing && !miDeviceBusy && miDevice != null,
                                         modifier = Modifier.weight(1f).height(42.dp),
                                         shape = RoundedCornerShape(12.dp),
-                                    ) { Text(if (miBusy) "同步中…" else "同步体成分", maxLines = 1) }
+                                    ) { Text(if (miBusy) "同步中…" else "同步数据", maxLines = 1) }
                                 }
                             }
                             if (miCred != null) {
-                                Spacer(Modifier.height(6.dp))
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = { loadMiDevices(miCred!!, alwaysPick = true) },
+                                    enabled = !miBusy && !miDeviceBusy,
+                                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text(
+                                        if (miDevice == null) "选择设备" else "更换设备（当前：${miDevice!!.label}）",
+                                        maxLines = 1,
+                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
                                 TextButton(
                                     onClick = { showClearMiConfirm = true },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) { Text("清除米家授权", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium) }
                             }
-                            if (miBusy) {
+                            if (miBusy || miDeviceBusy) {
                                 Spacer(Modifier.height(8.dp))
                                 InlineProgress(miProgress.ifEmpty { "处理中…" })
                             } else if (miProgress.isNotEmpty()) {
@@ -1713,8 +1818,8 @@ private fun MyHealthScreen() {
                     miReport?.let { r ->
                         item {
                             SectionCard(
-                                title = "体成分同步结果",
-                                subtitle = "档案：${r.profileName}",
+                                title = "米家同步结果",
+                                subtitle = "档案：${r.profileName}" + (r.device?.let { " · ${it.label}" } ?: ""),
                                 icon = Icons.Rounded.Favorite,
                                 pill = "${r.count} 次",
                                 pillTone = StatusTone.SUCCESS,
@@ -1738,7 +1843,7 @@ private fun MyHealthScreen() {
                     item {
                         InfoBanner(
                             "数据源优先级：OPPO 健康云端 > OPPO 主表 > 米家体成分（本地直存）> Health Connect（最低，仅兜底，可关闭）。" +
-                                "Health Connect 读取纯本地；米家体脂秤仅在你主动扫码授权后读取本人云端测量记录并保存在本地，不再写入 Health Connect；" +
+                                "Health Connect 读取纯本地；米家体重/体脂秤仅在你主动扫码授权并选定设备后读取本人云端测量记录并保存在本地，不再写入 Health Connect；" +
                                 "OPPO 健康云端仅在你导入本人凭证后只读拉取本人数据（打开或下拉刷新时增量同步）。凭据均加密保存在本设备，不上传第三方。",
                             StatusTone.NEUTRAL,
                         )
@@ -2109,7 +2214,7 @@ private fun MyHealthScreen() {
                             icon = Icons.Rounded.Build,
                         ) {
                             LabeledValue("穿戴设备（示例）", "OPPO Watch 系列；其他设备经 Health Connect 接入")
-                            LabeledValue("体成分设备（可选）", "米家体脂秤 S400（BIA，需扫码授权）")
+                            LabeledValue("体成分设备（可选）", "米家体重秤 / 体脂秤（扫码授权后从账号设备中选择；体重秤仅体重，BIA 体脂秤含体成分）")
                             LabeledValue("历史数据", "${HealthHistory.daily.size} 天逐日主表 + ${HealthHistory.body.size} 条体成分（HC 自动累积 ${HealthHistory.hcDayCount} 天 · 云端归档 ${HealthHistory.cloudArchivedDayCount} 天 + 今日热缓存 ${HealthHistory.cloudHotDayCount} 天）")
                             LabeledValue("通道", "Health Connect 官方 API + 米家云授权（可选） + OPPO 健康云端（可选/只读）")
                             Spacer(Modifier.height(8.dp))
@@ -2276,7 +2381,7 @@ private fun MyHealthScreen() {
         AlertDialog(
             onDismissRequest = { showClearMiConfirm = false },
             title = { Text("清除米家授权？") },
-            text = { Text("清除后需重新扫码授权才能同步体成分；本地已保存的体成分记录不会删除。") },
+            text = { Text("清除后需重新扫码授权才能同步米家测量记录，已选设备也会一并清除；本地已保存的测量记录不会删除。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -2284,6 +2389,9 @@ private fun MyHealthScreen() {
                         MiCloudClient.clearCredential(context)
                         LocalStore.clearMiSyncState(context)
                         miCred = null
+                        miDevice = null
+                        miDeviceList = emptyList()
+                        miShowDevicePicker = false
                         miReport = null
                         miProgress = "已清除米家授权"
                     },
@@ -2296,7 +2404,7 @@ private fun MyHealthScreen() {
     }
 
     miQr?.let { qr ->
-        Dialog(onDismissRequest = { miQr = null; miBusy = false }) {
+        Dialog(onDismissRequest = { miQr = null; miBusy = false; miProgress = ""; miError = "" }) {
             Card(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                 shape = RoundedCornerShape(24.dp),
@@ -2335,7 +2443,83 @@ private fun MyHealthScreen() {
                     ) { Text("保存二维码到相册") }
                     Spacer(Modifier.height(6.dp))
                     OutlinedButton(
-                        onClick = { miQr = null; miBusy = false },
+                        onClick = { miQr = null; miBusy = false; miProgress = ""; miError = "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    ) { Text("取消") }
+                }
+            }
+        }
+    }
+
+    if (miShowDevicePicker) {
+        Dialog(onDismissRequest = { if (!miDeviceBusy) miShowDevicePicker = false }) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp).fillMaxWidth(),
+                ) {
+                    Text("选择米家秤设备", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "以下是该米家账号下的体重秤 / 体脂秤，选择要接入的一台（体脂秤可读取完整体成分，体重秤仅体重）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        miDeviceList.forEach { dev ->
+                            val selected = miDevice?.did == dev.did
+                            Surface(
+                                onClick = { selectMiDevice(dev, miCred) },
+                                enabled = !miDeviceBusy,
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            dev.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            "${dev.model} · DID …${dev.did.takeLast(4)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    if (selected) {
+                                        Text(
+                                            "当前",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { miShowDevicePicker = false },
+                        enabled = !miDeviceBusy,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                     ) { Text("取消") }

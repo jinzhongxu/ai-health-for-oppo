@@ -257,7 +257,7 @@ fun SettingsHome(
                 SettingRow(
                     icon = Icons.Rounded.Home,
                     title = "数据源与授权",
-                    subtitle = "Health Connect · 米家 S400 · OPPO 云端",
+                    subtitle = "Health Connect · 米家体重/体脂秤 · OPPO 云端",
                     pill = if (hcGranted == hcTotal && miAuthorized) "已就绪" else "待检查",
                     pillTone = if (hcGranted == hcTotal && miAuthorized) StatusTone.SUCCESS else StatusTone.WARN,
                     onClick = { onOpen(SettingPage.SOURCES) },

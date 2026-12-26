@@ -24,15 +24,19 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * 米家体脂秤 S400 云端只读客户端。
+ * 米家体重秤 / 体脂秤云端只读客户端。
  * 协议参考开源实现：SmartScaleConnect / ha-xiaomi-scale-cloud / xiaomi-s400 (MIT)。
  * 仅访问用户主动扫码授权后本人账号下的测量记录；不上传、不写米家云。
+ * 设备不写死型号：列出账号下所有秤类设备，由用户选择并记忆；体重秤与 BIA 体脂秤都可接入。
  */
 object MiCloudClient {
     private const val PREFIX = "&&&START&&&"
     private const val HISTORY_PATH = "/eco/common/scale/getUserDataByPage"
     private const val UA = "APP/com.xiaomi.mihome APPV/11.9.705"
-    private val SUPPORTED_MODELS = setOf("yunmai.scales.ms103", "yunmai.scales.ms107", "yunmai.scales.ms104")
+    /** 仅用于排序：已知支持 BIA 体成分的型号优先展示，不作为接入白名单。 */
+    private val BIA_HINT_MODELS = setOf("yunmai.scales.ms103", "yunmai.scales.ms104", "yunmai.scales.ms107")
+    /** 设备列表 / 通用查询使用的 MIoT 请求型号头（不代表账号下必须有该型号）。 */
+    private const val GENERIC_MODEL_HEADER = "yunmai.scales.ms103"
 
     private val noCookieClient = OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
@@ -69,7 +73,30 @@ object MiCloudClient {
         val expiresAtMs: Long,
         val bitmap: Bitmap,
     )
-    data class DeviceInfo(val did: String, val model: String, val name: String)
+    data class DeviceInfo(val did: String, val model: String, val name: String) {
+        /** 展示名：优先米家 App 里给设备起的名字，没有则退回型号。 */
+        val label: String get() = name.ifBlank { model }
+
+        fun toJson(): String = JSONObject().apply {
+            put("did", did)
+            put("model", model)
+            put("name", name)
+        }.toString()
+
+        companion object {
+            fun fromJson(raw: String?): DeviceInfo? {
+                if (raw.isNullOrBlank()) return null
+                return runCatching {
+                    val o = JSONObject(raw)
+                    val did = o.optString("did")
+                    val model = o.optString("model")
+                    if (did.isBlank() || model.isBlank()) null
+                    else DeviceInfo(did, model, o.optString("name", model))
+                }.getOrNull()
+            }
+        }
+    }
+
     data class Measurement(
         val did: String,
         val model: String,
@@ -97,6 +124,8 @@ object MiCloudClient {
         val impedanceOhm: Double?,
         val impedanceLowOhm: Double?,
         val heartRateBpm: Double?,
+        /** 设备在米家 App 中的名字（可能为空）；用于导出与页面展示。 */
+        val deviceName: String = "",
     ) {
         val instant: Instant get() = Instant.ofEpochMilli(timestampMs)
     }
@@ -121,11 +150,29 @@ object MiCloudClient {
     }
 
     fun saveCredential(context: Context, cred: Credential) {
-        prefs(context).edit().putString("userId", cred.userId).putString("passToken", cred.passToken).apply()
+        // 换了账号或重新授权时清掉已选设备，重新从该账号的设备列表里选择
+        prefs(context).edit()
+            .putString("userId", cred.userId)
+            .putString("passToken", cred.passToken)
+            .remove("device")
+            .apply()
     }
 
     fun clearCredential(context: Context) {
         prefs(context).edit().clear().apply()
+    }
+
+    /** 上次选定的米家秤设备（随账号凭据一起加密保存；清除授权时一并删除）。 */
+    fun loadSelectedDevice(context: Context): DeviceInfo? = runCatching {
+        DeviceInfo.fromJson(prefs(context).getString("device", null))
+    }.getOrNull()
+
+    fun saveSelectedDevice(context: Context, device: DeviceInfo) {
+        prefs(context).edit().putString("device", device.toJson()).apply()
+    }
+
+    fun clearSelectedDevice(context: Context) {
+        prefs(context).edit().remove("device").apply()
     }
 
     // ---------- 扫码登录 ----------
@@ -376,21 +423,46 @@ object MiCloudClient {
 
     // ---------- 设备与测量历史 ----------
 
-    fun discoverDevice(cred: Credential): DeviceInfo {
-        val service = Service(cred, "yunmai.scales.ms103")
+    /**
+     * 列出账号下所有可作为体重/体成分来源的「秤」设备，不做型号白名单限制。
+     * 命中：型号含 scale / yunmai.*，或设备名含 秤 / 体重 / 体脂 / scale / weight。
+     * 排序：已知 BIA 体脂秤优先，其余按名称；返回空列表表示账号下没有秤类设备。
+     */
+    fun discoverScaleDevices(cred: Credential): List<DeviceInfo> {
+        val service = Service(cred, GENERIC_MODEL_HEADER)
         val res = service.call("/home/device_list", mapOf("getVirtualModel" to false, "getHuamiDevices" to 1))
-        val list = res.optJSONObject("result")?.optJSONArray("list") ?: throw MiException("未找到米家设备")
+        val list = res.optJSONObject("result")?.optJSONArray("list")
+            ?: throw MiException("读取米家设备列表失败（result.list 为空）")
         val candidates = mutableListOf<DeviceInfo>()
         for (i in 0 until list.length()) {
             val d = list.optJSONObject(i) ?: continue
             val model = d.optString("model")
             val did = d.optString("did")
-            if (model in SUPPORTED_MODELS && did.isNotBlank()) {
-                candidates.add(DeviceInfo(did, model, d.optString("name", model)))
+            val name = d.optString("name", model)
+            if (did.isBlank() || model.isBlank()) continue
+            if (looksLikeScale(model, name)) {
+                candidates.add(DeviceInfo(did, model, name.ifBlank { model }))
             }
         }
-        return candidates.firstOrNull() ?: throw MiException("账号下未发现 S400 体脂秤")
+        return candidates.distinctBy { it.did }.sortedWith(
+            compareByDescending<DeviceInfo> { it.model in BIA_HINT_MODELS }
+                .thenBy { it.label }
+                .thenBy { it.did },
+        )
     }
+
+    private fun looksLikeScale(model: String, name: String): Boolean {
+        val m = model.lowercase()
+        val n = name.lowercase()
+        return m.contains("scale") || m.startsWith("yunmai.") || m.contains("weigh") ||
+            n.contains("秤") || n.contains("体重") || n.contains("体脂") ||
+            n.contains("scale") || n.contains("weight")
+    }
+
+    /** 兼容旧调用：无候选时抛出带提示的异常，多台时返回第一台（仅非交互场景使用）。 */
+    fun discoverDevice(cred: Credential): DeviceInfo =
+        discoverScaleDevices(cred).firstOrNull()
+            ?: throw MiException("账号下未发现米家体重秤/体脂秤，请先在米家 App 绑定设备")
 
     /**
      * 拉取云端测量历史（按时间升序）。
@@ -467,6 +539,7 @@ object MiCloudClient {
                         impedanceOhm = optDouble(body, "bodyRes"),
                         impedanceLowOhm = optDouble(body, "bodyRes2"),
                         heartRateBpm = optDouble(body, "heartRate")?.takeIf { it > 0 },
+                        deviceName = dev.name,
                     ),
                 )
             }
