@@ -8,7 +8,9 @@ captures/
 .cxx/
 *.iml
 .idea/
+.openidea/
 .DS_Store
+release/
 
 # Local machine config and signing secrets
 local.properties
