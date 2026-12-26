@@ -13,7 +13,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -2331,13 +2336,34 @@ private fun MyHealthScreen() {
         SplashOverlay()
     }
 
-    // 运动详情页：全屏覆盖（含底部导航），返回键先关闭详情
-    sportDetailRecord?.let { rec ->
-        SportDetailScreen(
-            record = rec,
-            onBack = { sportDetailRecord = null },
-            modifier = Modifier.fillMaxSize(),
-        )
+    // 运动详情页：全屏覆盖（含底部导航），返回键先关闭详情。
+    // 切屏过渡：进入从右滑入+淡入（push），返回向右滑出+淡出（pop）。
+    // 退出动画期间 sportDetailRecord 已置空，这里保留最后一次的 record 供动画帧渲染。
+    val lastDetailRecord = remember { mutableStateOf<SportRecords.SportRecord?>(null) }
+    if (sportDetailRecord != null) {
+        lastDetailRecord.value = sportDetailRecord
+    }
+    AnimatedVisibility(
+        visible = sportDetailRecord != null,
+        enter = slideInHorizontally(
+            animationSpec = tween(300, easing = FastOutSlowInEasing),
+            initialOffsetX = { it },
+        ) + fadeIn(tween(200)),
+        exit = slideOutHorizontally(
+            animationSpec = tween(260, easing = FastOutSlowInEasing),
+            targetOffsetX = { it },
+        ) + fadeOut(tween(260)),
+        modifier = Modifier.fillMaxSize(),
+        label = "sportDetailPush",
+    ) {
+        val rec = lastDetailRecord.value
+        if (rec != null) {
+            SportDetailScreen(
+                record = rec,
+                onBack = { sportDetailRecord = null },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
     }
     }
