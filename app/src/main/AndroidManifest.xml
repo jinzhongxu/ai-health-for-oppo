@@ -3,6 +3,8 @@
 
     <!-- 网络仅用于用户主动触发的操作：AI 模型端点、米家云授权（可选）、OPPO 云端只读同步（可选） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 高德地图底图（可选，仅配置 AMAP_API_KEY 后启用）需要判断网络状态 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- 全部健康数据仅只读；不向 Health Connect 写入任何记录 -->
     <!-- 与 OPPO 健康同步到 Health Connect 的数据类型对应，并补充常见类型 -->
@@ -38,12 +40,17 @@
 
     <application
         android:allowBackup="false"
+        android:pageSizeCompat="enabled"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.MyHealth">
+
+        <meta-data
+            android:name="com.amap.api.v2.apikey"
+            android:value="${AMAP_API_KEY}" />
 
         <activity
             android:name=".MainActivity"

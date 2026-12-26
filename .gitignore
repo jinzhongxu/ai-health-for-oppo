@@ -21,6 +21,10 @@ keystore.properties
 *.aab
 *.ap_
 
+# AMap SDK binaries (fetched locally, not redistributable via this repo)
+app/libs/
+app/src/main/jniLibs/
+
 # Personal health data must never be committed
 app/src/main/assets/health_history.json
 health_data/

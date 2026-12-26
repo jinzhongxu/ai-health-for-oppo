@@ -193,7 +193,11 @@ fun SportRecentCard(onOpenAll: () -> Unit) {
  *    「时长 · 消耗 · 均心率」小字行，右侧日期。不进入单次详情。
  */
 @Composable
-fun SportRecordsPage(modifier: Modifier = Modifier, contentPadding: PaddingValues) {
+fun SportRecordsPage(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues,
+    onOpenDetail: (SportRecords.SportRecord) -> Unit = {},
+) {
     val records = SportRecords.all
     val syncing = SportRecordSync.syncing
     val progress = SportRecordSync.progress
@@ -235,7 +239,7 @@ fun SportRecordsPage(modifier: Modifier = Modifier, contentPadding: PaddingValue
         byMonth.forEach { (ym, list) ->
             item(key = "m-$ym") { SportMonthHeader(ym, list) }
             items(list, key = { it.version }) { r ->
-                SportCard(r)
+                SportCard(r, onClick = { onOpenDetail(r) })
             }
         }
     }
@@ -286,6 +290,12 @@ private fun SportSummaryHeader(records: List<SportRecords.SportRecord>) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "点击任意记录查看逐点详情（心率 / 配速 / 分段 / 轨迹，首次按需下载）",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
@@ -358,9 +368,12 @@ private fun SportMonthHeader(ym: YearMonth, list: List<SportRecords.SportRecord>
 
 /** 运动卡片：左彩色圆形徽章 → 名称 + 距离/时长 → 时长·消耗·心率小字行 → 右侧日期。 */
 @Composable
-private fun SportCard(r: SportRecords.SportRecord) {
+private fun SportCard(r: SportRecords.SportRecord, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),

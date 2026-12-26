@@ -33,6 +33,7 @@ OPPO 健康（以及多数手环/手表 App）有数据，但分析通常停留�
 |---|---|
 | 今日 | 今日活动/步数/睡眠/恢复概览、数据缺口提示（空白不按 0 处理）、最近运动、横跨零点自动刷新 |
 | 数据 | 概览 · 趋势 · 睡眠 · 体成分 · 基线 · 运动记录（左右滑动切换）；概览内嵌日报/周报；「7 天计划」二级页 |
+| 运动详情页 | 点击任意运动记录进入：高德地图底图轨迹（每公里标记、起终点）、每公里分段、心率/配速/步频/海拔曲线、跑步姿势；首次查看按需下载并缓存本地 |
 | AI 顾问 | 多轮 Function Calling、14 个本地只读工具（含按需下载的运动逐点详情 `get_workout_detail`）、流式输出、证据卡 / 行动建议 / 澄清卡片、对话本地保存、`ai_trace.jsonl` 调试轨迹、旧「事实包」单轮模式自动回退 |
 | 数据源 | Health Connect（全部只读）、米家体脂秤云授权（可选，扫码登录）、OPPO 健康云端只读（可选，默认关闭，见下方说明） |
 | 设置 | 个人档案、数据源与授权、AI 模型（Base URL / 模型名 / API Key / 温度）、导出与清理、隐私与免责声明 |
@@ -98,6 +99,8 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 ### 路线图 / 已知限制
 
 - 运动逐点详情（每秒心率、每公里分段、触地时间、垂直振幅、GPS 轨迹等）为**按需下载**：需自行配置 OPPO 云端直连并导入凭证；首次查询某次运动时下载、解密并缓存本地，之后直接读缓存。未配置/未授权/下载失败时返回 `NOT_AVAILABLE`，AI 不会编造。分段由逐秒累计距离切分（每公里，含尾段）。
+- 运动详情页使用**高德地图**作为轨迹底图（与 OPPO 健康一致，GPS 坐标经 CoordinateConverter 从 WGS-84 转 GCJ-02）。接入方式与 `OPPO_*` 相同：`local.properties` 写入 `AMAP_API_KEY`（高德开放平台申请，绑定包名与签名 SHA1），并在高德控制台同意合规要求；同时需要把官方 SDK 包（jar + 已做 16KB 页对齐的 `.so`，约 45 MB）放到 `app/libs/` 与 `app/src/main/jniLibs/arm64-v8a/`（CI 会自动下载，目录已加入 `.gitignore`）。未配置 Key 时自动回退为自绘示意轨迹。
+- 手表型号显示：`deviceType` 中的型号代码（如 `OWW265`）会映射为产品名（如 `OPPO Watch S2`），覆盖 OPPO Watch 全系与一加手表 2，未收录的代码原样显示。
 - OPPO 云端与米家云均依赖第三方非官方接口，稳定性无法保证。
 - 睡眠分期、HRV、腕温、恢复分等均为消费级趋势信号或本地透明估算，不是临床测量。
 - Release 正式签名、多语言 UI 尚未提供（README 为中英双语，App UI 目前为简体中文）。
@@ -128,6 +131,7 @@ Consumer wearables produce a lot of health data, but the built-in insights are u
 |---|---|
 | Today | Today's activity/steps/sleep/recovery overview, data-gap notes (blank ≠ 0), recent workouts, midnight rollover refresh |
 | Data | Overview · Trends · Sleep · Body composition · Baseline · Workouts (swipe between pages); daily/weekly report cards embedded in Overview; 7-day plan sub-page |
+| Workout detail | Tap any workout record for an AMap-basemap route (km markers, start/end), per-km splits, HR/pace/cadence/elevation curves and running form; fetched on demand and cached locally |
 | AI Advisor | Multi-round function calling, 14 local read-only tools (including on-demand per-sample workout details via `get_workout_detail`), streaming output, evidence / action / clarification cards, local chat history, `ai_trace.jsonl` trace, automatic fallback to legacy single-turn "fact pack" mode |
 | Data sources | Health Connect (read-only), Mi Home scale cloud (optional, QR login), OPPO Health cloud (optional, disabled by default — see below) |
 | Settings | Profile, sources & permissions, AI model (base URL / model / API key / temperature), export & clear data, privacy & disclaimers |
@@ -193,6 +197,8 @@ See [PRIVACY.md](PRIVACY.md) and [NOTICE.md](NOTICE.md).
 ### Roadmap / known limitations
 
 - Per-sample workout details (second-by-second HR, per-kilometre splits, ground contact time, vertical oscillation, GPS tracks) are **downloaded on demand**: configure OPPO cloud read-only access and import credentials; the first query for a workout downloads, decrypts and caches the detail file locally, and later queries read the cache. Without configuration/authorization or on download failure the tool returns `NOT_AVAILABLE`; the AI never invents numbers. Splits are derived from the per-second cumulative distance (1 km splits plus a final partial split).
+- The workout detail page uses **AMap** as the route basemap (same as OPPO Health; GPS coordinates are converted from WGS-84 to GCJ-02 via CoordinateConverter). Setup mirrors `OPPO_*`: put `AMAP_API_KEY` in `local.properties` (apply at lbs.amap.com, bind package name + signing SHA1) and place the official SDK bundle (jar + 16KB-page-aligned `.so`, ~45 MB) into `app/libs/` and `app/src/main/jniLibs/arm64-v8a/` (CI downloads it automatically; both dirs are gitignored). Without a key the page falls back to a self-drawn sketch track.
+- Watch model display: model codes in `deviceType` (e.g. `OWW265`) are mapped to product names (e.g. `OPPO Watch S2`), covering the OPPO Watch line and OnePlus Watch 2; unknown codes are shown as-is.
 - OPPO cloud and Mi cloud rely on unofficial interfaces and may break.
 - Sleep stages, HRV, wrist temperature and the recovery score are consumer-grade trend signals or transparent local estimates, not clinical measurements.
 - Signed release builds and localized UI are not yet provided (README is bilingual; app UI is Simplified Chinese).

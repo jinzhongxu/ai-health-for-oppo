@@ -246,6 +246,7 @@ private fun MyHealthScreen() {
     // 页面切换：0 今日 / 1 数据 / 2 AI 顾问 / 3 设置
     var tab by remember { mutableIntStateOf(0) }
     var dataSubTab by remember { mutableIntStateOf(0) }
+    var sportDetailRecord by remember { mutableStateOf<SportRecords.SportRecord?>(null) }
     // 今日页「看今日 / 周报」→ 概览并滚到日报卡（一次性标记，滚完即清）
     var pendingReportScroll by remember { mutableStateOf(false) }
     var settingPage by remember { mutableIntStateOf(SettingPage.HOME) }
@@ -1409,6 +1410,7 @@ private fun MyHealthScreen() {
                             7 -> SportRecordsPage(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = pageListPadding,
+                                onOpenDetail = { sportDetailRecord = it },
                             )
                         }
                         }
@@ -1468,7 +1470,7 @@ private fun MyHealthScreen() {
                         if (showFacts) {
                             Spacer(Modifier.height(10.dp))
                             InfoBanner(
-                                "工具：档案、数据清单、红线、逐日指标、区间对比、睡眠、恢复、生命征象、运动列表、单次运动、运动详情（占位）、体成分、证据库、分析框架。若模型不支持工具调用，会自动回退为「事实包」单轮模式（档案/7 天与 30 天基线/偏离/红线/缺口）。空白不等于 0，缺失字段直说数据不足。",
+                                "工具：档案、数据清单、红线、逐日指标、区间对比、睡眠、恢复、生命征象、运动列表、单次运动、运动逐点详情、体成分、证据库、分析框架。若模型不支持工具调用，会自动回退为「事实包」单轮模式（档案/7 天与 30 天基线/偏离/红线/缺口）。空白不等于 0，缺失字段直说数据不足。",
                                 StatusTone.INFO,
                             )
                         }
@@ -2301,6 +2303,15 @@ private fun MyHealthScreen() {
         modifier = Modifier.fillMaxSize(),
     ) {
         SplashOverlay()
+    }
+
+    // 运动详情页：全屏覆盖（含底部导航），返回键先关闭详情
+    sportDetailRecord?.let { rec ->
+        SportDetailScreen(
+            record = rec,
+            onBack = { sportDetailRecord = null },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
     }
     }

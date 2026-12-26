@@ -44,6 +44,19 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      # AMap 3D map SDK is not on Maven (newer releases ship jar + .so only);
+      # download the official bundle and place jar + arm64 .so where the build expects them.
+      - name: Fetch AMap 3D map SDK binaries
+        run: |
+          curl -sL --max-time 600 -o /tmp/amap_sdk.zip "https://a.amap.com/lbs/static/zip/AMap_Android_SDK_All.zip"
+          unzip -o -q /tmp/amap_sdk.zip -d /tmp/amap_sdk
+          unzip -o -q /tmp/amap_sdk/AMap3DMap_AMapSearch_AMapLocation.zip -d /tmp/amap_sdk/all
+          mkdir -p app/libs app/src/main/jniLibs/arm64-v8a
+          JAR=$(find /tmp/amap_sdk/all -maxdepth 1 -name "AMap3DMap_*.jar" | head -1)
+          cp "$JAR" app/libs/amap-3dmap-11.3.300.jar
+          cp /tmp/amap_sdk/all/arm64-v8a/libAMapSDK_MAP_*.so app/src/main/jniLibs/arm64-v8a/
+          cp /tmp/amap_sdk/all/arm64-v8a/libapssdk.so app/src/main/jniLibs/arm64-v8a/
+
       - name: Build debug APK
         env:
           # Optional: only needed if this fork wants OPPO cloud sync enabled.

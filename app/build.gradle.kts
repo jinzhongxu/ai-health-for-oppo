@@ -24,6 +24,8 @@ val oppoBuildFields: Map<String, String> = listOf(
     val raw = (localProps.getProperty(key) ?: System.getenv(key) ?: "").trim()
     "\"" + raw.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
+// 高德地图底图（可选）：未配置时详情页继续使用自绘轨迹，不加载任何地图 SDK。
+val amapApiKey: String = (localProps.getProperty("AMAP_API_KEY") ?: System.getenv("AMAP_API_KEY") ?: "").trim()
 
 android {
     namespace = "com.kim.myhealth"
@@ -36,6 +38,12 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         oppoBuildFields.forEach { (field, value) -> buildConfigField("String", field, value) }
+        buildConfigField(
+            "String",
+            "AMAP_API_KEY",
+            "\"" + amapApiKey.replace("\\", "\\\\").replace("\"", "\\\"") + "\"",
+        )
+        manifestPlaceholders["AMAP_API_KEY"] = amapApiKey
     }
 
     buildTypes {
@@ -76,4 +84,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    // AMap 3D map: official full package (jar + pre-16KB-aligned .so), fetched
+    // into app/libs/ and app/src/main/jniLibs/ — see README "地图底图" section.
+    implementation(files("libs/amap-3dmap-11.3.300.jar"))
+    // Force the 16KB-page-aligned graphics-path (pulled transitively at 1.0.1 otherwise)
+    implementation("androidx.graphics:graphics-path:1.1.0")
 }

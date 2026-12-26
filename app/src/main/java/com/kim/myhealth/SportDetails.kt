@@ -58,6 +58,79 @@ object SportDetails {
         val cached: Boolean = false,
     )
 
+    // ---------- 给 UI 的强类型详情（第一期：核心指标 + 曲线 + 每公里分段 + 轨迹） ----------
+
+    data class UiOutcome(
+        val ok: Boolean,
+        val data: DetailUi? = null,
+        val message: String? = null,
+        val cached: Boolean = false,
+    )
+
+    data class DetailUi(
+        val version: Long,
+        val sport: String,
+        val sportMode: Int,
+        val startTs: Long,
+        val device: String?,
+        val cached: Boolean,
+        val durationSec: Double,
+        val distanceM: Double,
+        val caloriesKcal: Double?,
+        val steps: Int?,
+        val avgHr: Double?,
+        val maxHr: Int?,
+        val avgPaceSecPerKm: Double?,
+        val bestPaceSecPerKm: Double?,
+        val avgCadence: Double?,
+        val maxCadence: Int?,
+        val avgStrideCm: Double?,
+        val climbM: Double?,
+        val descentM: Double?,
+        val avgStanceMs: Double?,
+        val avgVerticalOscCm: Double?,
+        val avgLeftBalancePct: Double?,
+        val avgVerticalRatioPct: Double?,
+        val avgPowerW: Double?,
+        val maxElevationM: Double?,
+        val hasRunningForm: Boolean,
+        val curves: DetailCurves,
+        val splits: List<DetailSplit>,
+        val route: DetailRoute?,
+    )
+
+    data class DetailCurves(
+        val resolutionSec: Int,
+        val spanSec: Double,
+        val hr: List<Double?>?,
+        val pace: List<Double?>?,
+        val cadence: List<Double?>?,
+        val elevation: List<Double?>?,
+    )
+
+    data class DetailSplit(
+        val index: Int,
+        val distanceM: Double,
+        val durationSec: Double,
+        val paceSecPerKm: Double?,
+        val avgHr: Double?,
+        val maxHr: Int?,
+        val avgCadence: Double?,
+        val avgStride: Double?,
+        val climbM: Double?,
+        val descentM: Double?,
+    )
+
+    data class GeoPoint(val lat: Double, val lon: Double)
+
+    data class DetailRoute(
+        val points: List<GeoPoint>,
+        val start: GeoPoint,
+        val end: GeoPoint,
+        val kmMarkers: List<GeoPoint>,
+        val gpsPoints: Int,
+    )
+
     // ---------- 本地缓存 ----------
 
     private fun dir(context: Context): File = File(context.filesDir, "sport/details")
@@ -83,36 +156,29 @@ object SportDetails {
         }.onFailure { Log.w(TAG, "save detail failed: ${it.message}") }
     }
 
-    // ---------- 查询入口（AI 工具调用） ----------
+    // ---------- 查询入口（AI 工具 / 详情页） ----------
 
-    /**
-     * 返回某次运动的逐点详情（优先本地缓存，否则按需下载）。
-     * 永不抛异常；失败时 [Outcome.ok] = false 且 [Outcome.message] 说明原因。
-     */
-    fun loadOrFetch(context: Context, record: SportRecords.SportRecord): Outcome {
+    private sealed class Obtain {
+        data class Ok(val parsed: Parsed, val cached: Boolean) : Obtain()
+        data class Fail(val message: String) : Obtain()
+    }
+
+    private fun obtain(context: Context, record: SportRecords.SportRecord): Obtain {
         val cached = file(context, record.version)
         if (cached.isFile) {
             val parsed = runCatching { parse(cached.readBytes()) }.getOrNull()
-            if (parsed != null) {
-                return Outcome(true, buildPayload(record, parsed, cached = true), cached = true)
-            }
+            if (parsed != null) return Obtain.Ok(parsed, true)
             runCatching { cached.delete() }
             Log.w(TAG, "cached detail unreadable, refetch version=${record.version}")
         }
 
         if (!OppoCloudClient.isConfigured) {
-            return Outcome(
-                false,
-                message = "当前构建未配置 OPPO 云端直连（缺少 OPPO_* 构建常量），无法下载逐点详情；只能基于运动概要分析。",
-            )
+            return Obtain.Fail("当前构建未配置 OPPO 云端直连（缺少 OPPO_* 构建常量），无法下载逐点详情；只能基于运动概要分析。")
         }
         val cred = OppoCloudClient.loadOrImportCredential(context)
-            ?: return Outcome(
-                false,
-                message = "尚未导入 OPPO 云端凭证，无法下载逐点详情；请在「设置 → 数据源与授权 → OPPO 健康云端」粘贴或导入凭证后重试。",
-            )
+            ?: return Obtain.Fail("尚未导入 OPPO 云端凭证，无法下载逐点详情；请在「设置 → 数据源与授权 → OPPO 健康云端」粘贴或导入凭证后重试。")
         if (OppoCloudClient.isExpired(cred)) {
-            return Outcome(false, message = "OPPO 云端凭证已过期，请重新获取并导入后再试。")
+            return Obtain.Fail("OPPO 云端凭证已过期，请重新获取并导入后再试。")
         }
 
         val result = runCatching { fetchAndParse(context, cred, record.version) }
@@ -124,9 +190,28 @@ object SportDetails {
                 null -> "未知错误"
                 else -> m.take(140)
             }
-            return Outcome(false, message = "下载或解析逐点详情失败（$reason）；请稍后重试，或先基于概要分析。")
+            return Obtain.Fail("下载或解析逐点详情失败（$reason）；请稍后重试，或先基于概要分析。")
         }
-        return Outcome(true, buildPayload(record, parsed, cached = false), cached = false)
+        return Obtain.Ok(parsed, false)
+    }
+
+    /**
+     * 返回某次运动的逐点详情（优先本地缓存，否则按需下载）。
+     * 永不抛异常；失败时 [Outcome.ok] = false 且 [Outcome.message] 说明原因。
+     */
+    fun loadOrFetch(context: Context, record: SportRecords.SportRecord): Outcome {
+        return when (val o = obtain(context, record)) {
+            is Obtain.Ok -> Outcome(true, buildPayload(record, o.parsed, o.cached), cached = o.cached)
+            is Obtain.Fail -> Outcome(false, message = o.message)
+        }
+    }
+
+    /** 详情页入口：返回强类型 UI 数据；失败原因同 [loadOrFetch]。 */
+    fun loadUi(context: Context, record: SportRecords.SportRecord): UiOutcome {
+        return when (val o = obtain(context, record)) {
+            is Obtain.Ok -> UiOutcome(true, buildUi(record, o.parsed, o.cached), cached = o.cached)
+            is Obtain.Fail -> UiOutcome(false, message = o.message, cached = false)
+        }
     }
 
     private fun fetchAndParse(context: Context, cred: OppoCloudClient.Credential, version: Long): Parsed {
@@ -185,6 +270,182 @@ object SportDetails {
         }
     }
 
+    // ---------- UI 数据组装 ----------
+
+    private fun buildUi(record: SportRecords.SportRecord, p: Parsed, cached: Boolean): DetailUi {
+        val d = p.detail
+        val n = d.ts.size
+        val spanSec = if (n >= 2) ((d.ts.last() - d.ts.first()).coerceAtLeast(0L)) / 1000.0 else 0.0
+        val durationSec = if (record.durationMs > 0L) record.durationMs / 1000.0 else spanSec
+
+        val hrVals = d.hr.filter { it > 0 }
+        val paceVals = d.pace.filter { it in MIN_PACE_SEC..MAX_PACE_SEC }
+        val cadVals = d.cadence.filter { it > 0 }
+        val strideVals = d.stride.filter { it > 0 }
+        val stanceVals = d.stanceMs.filter { it > 0 }
+        val oscVals = d.verticalOscRaw.filter { it > 0 }.map { it / 10.0 }
+        val balVals = d.balanceRaw.filter { it > 0 }.map { it / 10.0 }
+        val ratioVals = d.verticalRatioRaw.filter { it > 0 }.map { it / 10.0 }
+        val powerVals = d.power.filter { it > 0 }
+
+        val totalDistM: Double = if ((record.distanceM ?: 0.0) > 0.0) record.distanceM!! else (d.distance.maxOrNull()?.toDouble() ?: 0.0)
+        var climb = 0.0
+        var descent = 0.0
+        if (d.elevation.any { it != 0 }) {
+            for (i in 1 until d.elevation.size) {
+                val de = (d.elevation[i] - d.elevation[i - 1]) / 10.0
+                if (de > 0) climb += de else descent -= de
+            }
+        }
+        val metaClimb = record.climbM?.takeIf { it > 0.0 }
+        val maxElev = if (d.elevation.any { it != 0 }) d.elevation.maxOrNull()?.let { it / 10.0 } else null
+        val hasForm = oscVals.isNotEmpty() && stanceVals.isNotEmpty()
+
+        return DetailUi(
+            version = record.version,
+            sport = record.sportName,
+            sportMode = record.sportMode,
+            startTs = record.startTs,
+            device = WatchModels.label(record.deviceType),
+            cached = cached,
+            durationSec = durationSec,
+            distanceM = totalDistM,
+            caloriesKcal = record.caloriesKcal,
+            steps = record.steps?.toInt()?.takeIf { it > 0 },
+            avgHr = record.avgHr ?: hrVals.takeIf { it.isNotEmpty() }?.average(),
+            maxHr = record.maxHr?.toInt() ?: hrVals.maxOrNull(),
+            avgPaceSecPerKm = record.avgPaceSec?.takeIf { it > 0.0 }
+                ?: if (totalDistM > 100 && spanSec > 0) spanSec / (totalDistM / 1000.0) else null,
+            bestPaceSecPerKm = record.bestPaceSec?.takeIf { it > 0.0 } ?: paceVals.minOrNull()?.toDouble(),
+            avgCadence = record.avgStepRate?.takeIf { it > 0.0 } ?: cadVals.takeIf { it.isNotEmpty() }?.average(),
+            maxCadence = cadVals.maxOrNull(),
+            avgStrideCm = strideVals.takeIf { it.isNotEmpty() }?.average(),
+            climbM = metaClimb ?: climb.takeIf { it > 0.0 },
+            descentM = descent.takeIf { it > 0.0 },
+            avgStanceMs = stanceVals.takeIf { it.isNotEmpty() }?.average(),
+            avgVerticalOscCm = oscVals.takeIf { it.isNotEmpty() }?.average(),
+            avgLeftBalancePct = balVals.takeIf { it.isNotEmpty() }?.average(),
+            avgVerticalRatioPct = ratioVals.takeIf { it.isNotEmpty() }?.average(),
+            avgPowerW = powerVals.takeIf { it.isNotEmpty() }?.average(),
+            maxElevationM = maxElev,
+            hasRunningForm = hasForm,
+            curves = buildUiCurves(d, spanSec),
+            splits = computeSplits(d),
+            route = buildUiRoute(p.gps, d),
+        )
+    }
+
+    private fun buildUiCurves(d: DetailRaw, spanSec: Double): DetailCurves {
+        val n = d.ts.size
+        val bucketSec = niceBucket(ceil(spanSec / MAX_CURVE_POINTS).toInt().coerceAtLeast(1))
+        val nb = (ceil(spanSec / bucketSec).toInt() + 1).coerceAtLeast(1)
+        val first = d.ts.firstOrNull() ?: 0L
+        val hasHr = d.hr.any { it > 0 }
+        val hasPace = d.pace.any { it in MIN_PACE_SEC..MAX_PACE_SEC }
+        val hasCad = d.cadence.any { it > 0 }
+        val hasElev = d.elevation.any { it != 0 }
+
+        val hr = if (hasHr) arrayOfNulls<Double>(nb) else null
+        val pace = if (hasPace) arrayOfNulls<Double>(nb) else null
+        val cadence = if (hasCad) arrayOfNulls<Double>(nb) else null
+        val elevation = if (hasElev) arrayOfNulls<Double>(nb) else null
+        val hrSum = DoubleArray(nb); val hrCnt = IntArray(nb)
+        val paceSum = DoubleArray(nb); val paceCnt = IntArray(nb)
+        val cadSum = DoubleArray(nb); val cadCnt = IntArray(nb)
+        val elevSum = DoubleArray(nb); val elevCnt = IntArray(nb)
+
+        for (i in 0 until n) {
+            val b = (((d.ts[i] - first) / 1000) / bucketSec).toInt().coerceIn(0, nb - 1)
+            val h = d.hr.getOrElse(i) { 0 }
+            if (h > 0) { hrSum[b] += h; hrCnt[b]++ }
+            val pc = d.pace.getOrElse(i) { 0 }
+            if (pc in MIN_PACE_SEC..MAX_PACE_SEC) { paceSum[b] += pc; paceCnt[b]++ }
+            val c = d.cadence.getOrElse(i) { 0 }
+            if (c > 0) { cadSum[b] += c; cadCnt[b]++ }
+            if (hasElev) {
+                val e = d.elevation.getOrElse(i) { 0 }
+                if (e != 0) { elevSum[b] += e / 10.0; elevCnt[b]++ }
+            }
+        }
+        for (b in 0 until nb) {
+            if (hr != null && hrCnt[b] > 0) hr[b] = hrSum[b] / hrCnt[b]
+            if (pace != null && paceCnt[b] > 0) pace[b] = paceSum[b] / paceCnt[b]
+            if (cadence != null && cadCnt[b] > 0) cadence[b] = cadSum[b] / cadCnt[b]
+            if (elevation != null && elevCnt[b] > 0) elevation[b] = elevSum[b] / elevCnt[b]
+        }
+        return DetailCurves(
+            resolutionSec = bucketSec,
+            spanSec = spanSec,
+            hr = hr?.toList(),
+            pace = pace?.toList(),
+            cadence = cadence?.toList(),
+            elevation = elevation?.toList(),
+        )
+    }
+
+    /** 1Hz 累计距离跨越每个 1000m 边界的时间（ms，线性插值）。 */
+    private fun kmCrossingTimes(d: DetailRaw): List<Double> {
+        val n = d.ts.size
+        if (n < 2) return emptyList()
+        val dist = DoubleArray(n) { d.distance.getOrElse(it) { 0 }.toDouble().coerceAtLeast(0.0) }
+        if ((dist.maxOrNull() ?: 0.0) < SPLIT_DIST_M) return emptyList()
+        val out = ArrayList<Double>()
+        var next = SPLIT_DIST_M
+        for (i in 1 until n) {
+            while (dist[i] >= next) {
+                val d0 = dist[i - 1]
+                val d1 = dist[i]
+                val frac = if (d1 > d0) ((next - d0) / (d1 - d0)).coerceIn(0.0, 1.0) else 1.0
+                out.add(d.ts[i - 1] + frac * (d.ts[i] - d.ts[i - 1]))
+                next += SPLIT_DIST_M
+            }
+        }
+        return out
+    }
+
+    private fun buildUiRoute(g: GpsRaw?, d: DetailRaw): DetailRoute? {
+        if (g == null || g.ts.isEmpty()) return null
+        val valid = g.ts.indices.filter { g.lat(it) != 0 && g.lon(it) != 0 }
+        if (valid.size < 2) return null
+        val step = ceil(valid.size / 900.0).toInt().coerceAtLeast(1)
+        val points = ArrayList<GeoPoint>()
+        var i = 0
+        while (i < valid.size) {
+            val k = valid[i]
+            points.add(GeoPoint(g.lat(k) / 1_000_000.0, g.lon(k) / 1_000_000.0))
+            i += step
+        }
+        val lastK = valid.last()
+        val lastPt = GeoPoint(g.lat(lastK) / 1_000_000.0, g.lon(lastK) / 1_000_000.0)
+        if (points.last() != lastPt) points.add(lastPt)
+
+        val markers = ArrayList<GeoPoint>()
+        for (t in kmCrossingTimes(d)) {
+            // 在 GPS 时间序列里找最近点（跳过无效坐标）
+            var lo = 0
+            var hi = valid.size - 1
+            while (lo < hi) {
+                val mid = (lo + hi) / 2
+                if (g.ts[valid[mid]] < t) lo = mid + 1 else hi = mid
+            }
+            var best = valid[lo]
+            var bestDelta = kotlin.math.abs(g.ts[best] - t)
+            if (lo > 0) {
+                val prev = valid[lo - 1]
+                val delta = kotlin.math.abs(g.ts[prev] - t)
+                if (delta < bestDelta) { best = prev; bestDelta = delta }
+            }
+            markers.add(GeoPoint(g.lat(best) / 1_000_000.0, g.lon(best) / 1_000_000.0))
+        }
+        return DetailRoute(
+            points = points,
+            start = points.first(),
+            end = points.last(),
+            kmMarkers = markers,
+            gpsPoints = valid.size,
+        )
+    }
+
     // ---------- 输出给 AI 的 JSON ----------
 
     private fun buildPayload(record: SportRecords.SportRecord, p: Parsed, cached: Boolean): JSONObject {
@@ -214,7 +475,7 @@ object SportDetails {
                 if (de > 0) climbM += de else descentM -= de
             }
         }
-        val splits = buildSplits(d)
+        val splits = splitsJson(computeSplits(d))
 
         val fieldsAvailable = JSONArray()
         if (hrVals.isNotEmpty()) fieldsAvailable.put("heartRate")
@@ -266,6 +527,7 @@ object SportDetails {
             .put("sport", record.sportName)
             .put("sport_mode", record.sportMode)
             .put("start_time", Instant.ofEpochMilli(record.startTs).atZone(BEIJING).format(TIME_FMT))
+            .put("device", WatchModels.label(record.deviceType) ?: JSONObject.NULL)
             .put("detail_source", if (cached) "local_cache" else "cloud_download")
             .put("summary", summary)
             .put("curves", curves)
@@ -374,27 +636,16 @@ object SportDetails {
      * 不使用原生 SegmentData：实测它只覆盖整段运动的一部分（5.2 km 跑步仅含 1.7 km 摘要），
      * 直接展示会误导；因此统一按逐点距离自行切分，分段均值/最大值均取自逐点样本。
      */
-    private fun buildSplits(d: DetailRaw): JSONArray {
-        val arr = JSONArray()
+    private fun computeSplits(d: DetailRaw): List<DetailSplit> {
+        val out = ArrayList<DetailSplit>()
         val n = d.ts.size
-        if (n < 2) return arr
+        if (n < 2) return out
         val dist = DoubleArray(n) { i -> d.distance.getOrElse(i) { 0 }.toDouble().coerceAtLeast(0.0) }
         val totalDist = dist.maxOrNull() ?: 0.0
-        if (totalDist < MIN_SPLIT_TOTAL_M) return arr
+        if (totalDist < MIN_SPLIT_TOTAL_M) return out
 
         // 距离跨越每个 1000m 边界的时间（线性插值）
-        val boundaries = ArrayList<Double>() // 每个整公里边界对应的时间 ms
-        var nextB = SPLIT_DIST_M
-        for (i in 1 until n) {
-            while (dist[i] >= nextB) {
-                val d0 = dist[i - 1]
-                val d1 = dist[i]
-                val frac = if (d1 > d0) ((nextB - d0) / (d1 - d0)).coerceIn(0.0, 1.0) else 1.0
-                boundaries.add(d.ts[i - 1] + frac * (d.ts[i] - d.ts[i - 1]))
-                nextB += SPLIT_DIST_M
-            }
-        }
-
+        val boundaries = kmCrossingTimes(d)
         val useElev = d.elevation.any { it != 0 }
         var cursor = 0
         var startTs = d.ts[0].toDouble()
@@ -425,20 +676,20 @@ object SportDetails {
                 k++
             }
             cursor = k.coerceAtMost(n)
-            val o = JSONObject()
-                .put("index", index)
-                .put("duration_sec", round1(durSec))
-                .put("distance_m", round1(lenM))
-            o.putNum("pace_sec_per_km", if (lenM > 0) durSec / (lenM / 1000.0) else null)
-            o.putNum("avg_hr_bpm", if (cntHr > 0) sumHr / cntHr else null)
-            o.putNum("max_hr_bpm", if (cntHr > 0) maxHr.toDouble() else null)
-            o.putNum("avg_cadence_spm", if (cntCad > 0) sumCad / cntCad else null)
-            o.putNum("avg_stride_cm", if (cntStride > 0) sumStride / cntStride else null)
-            if (useElev) {
-                o.put("climb_m", round1(climb))
-                o.put("descent_m", round1(descent))
-            }
-            arr.put(o)
+            out.add(
+                DetailSplit(
+                    index = index,
+                    distanceM = lenM,
+                    durationSec = durSec,
+                    paceSecPerKm = if (lenM > 0) durSec / (lenM / 1000.0) else null,
+                    avgHr = if (cntHr > 0) sumHr / cntHr else null,
+                    maxHr = if (cntHr > 0) maxHr else null,
+                    avgCadence = if (cntCad > 0) sumCad / cntCad else null,
+                    avgStride = if (cntStride > 0) sumStride / cntStride else null,
+                    climbM = if (useElev) climb else null,
+                    descentM = if (useElev) descent else null,
+                ),
+            )
         }
 
         var idx = 1
@@ -450,9 +701,27 @@ object SportDetails {
             idx++
         }
         // 尾段（不足 1km）：至少 50m 才保留
-        val tailDist = totalDist
-        if (tailDist - startDist >= MIN_TAIL_SPLIT_M) {
-            emit(d.ts.last().toDouble(), tailDist, idx)
+        if (totalDist - startDist >= MIN_TAIL_SPLIT_M) {
+            emit(d.ts.last().toDouble(), totalDist, idx)
+        }
+        return out
+    }
+
+    private fun splitsJson(splits: List<DetailSplit>): JSONArray {
+        val arr = JSONArray()
+        splits.forEach { s ->
+            val o = JSONObject()
+                .put("index", s.index)
+                .put("duration_sec", round1(s.durationSec))
+                .put("distance_m", round1(s.distanceM))
+            o.putNum("pace_sec_per_km", s.paceSecPerKm)
+            o.putNum("avg_hr_bpm", s.avgHr)
+            o.putNum("max_hr_bpm", s.maxHr?.toDouble())
+            o.putNum("avg_cadence_spm", s.avgCadence)
+            o.putNum("avg_stride_cm", s.avgStride)
+            if (s.climbM != null) o.put("climb_m", round1(s.climbM))
+            if (s.descentM != null) o.put("descent_m", round1(s.descentM))
+            arr.put(o)
         }
         return arr
     }
